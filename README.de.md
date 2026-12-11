@@ -37,28 +37,6 @@ Erfordert **Godot 4.8** oder höher.
 | [Benutzerdefinierte Tasks und Cancels](docs/de/reference-custom.md) | `CustomTask`, `CustomCancel`, überwachte Varianten |
 | [Rezepte](docs/de/recipes.md) | Kopierfertige Muster für häufige Situationen |
 
-## Auf einen Blick
-
-```gdscript
-# Completed / canceled / pending forever.
-var a := Task.completed(123)
-var b := Task.canceled()
-var c := Task.never()
-
-# Wrap methods, signals and dynamic values.
-var d := Task.from_method_name(self, &"do_work")
-var e := Task.from_signal_name(self, &"finished")
-var f := Task.from(self, &"do_work", [1, 2])
-
-# Compose.
-var all := Task.all(a, d, 7)
-var first := Task.any(d, e)
-var settled := Task.all_settled(a, b)
-
-# Cancel a wait.
-var result: Variant = await Task.delay(10.0).wait(Cancel.timeout(1.0))
-```
-
 ## Lizenz
 
 Alle Inhalte dieses Projekts stehen unter der beigefügten 🔗 [MIT](https://github.com/ydipeepo/godot-task/blob/main/LICENSE)-Lizenz.
