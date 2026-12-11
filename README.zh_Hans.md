@@ -37,28 +37,6 @@ var results: Variant = await Task.wait_all_v([
 | [自定义任务与取消](docs/zh_Hans/reference-custom.md) | `CustomTask`、`CustomCancel`、受监控变体 |
 | [配方](docs/zh_Hans/recipes.md) | 针对常见情况的复制粘贴模式 |
 
-## 快速概览
-
-```gdscript
-# Completed / canceled / pending forever.
-var a := Task.completed(123)
-var b := Task.canceled()
-var c := Task.never()
-
-# Wrap methods, signals and dynamic values.
-var d := Task.from_method_name(self, &"do_work")
-var e := Task.from_signal_name(self, &"finished")
-var f := Task.from(self, &"do_work", [1, 2])
-
-# Compose.
-var all := Task.all(a, d, 7)
-var first := Task.any(d, e)
-var settled := Task.all_settled(a, b)
-
-# Cancel a wait.
-var result: Variant = await Task.delay(10.0).wait(Cancel.timeout(1.0))
-```
-
 ## 许可证
 
 本项目所有内容均根据随附的 🔗 [MIT](https://github.com/ydipeepo/godot-task/blob/main/LICENSE) 许可证授权。
