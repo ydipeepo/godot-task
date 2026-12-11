@@ -37,28 +37,6 @@ var results: Variant = await Task.wait_all_v([
 | [தனிப்பயன் பணிகள் மற்றும் ரத்துசெய்தல்கள்](docs/ta/reference-custom.md) | `CustomTask`, `CustomCancel`, கண்காணிக்கப்பட்ட மாறுபாடுகள் |
 | [செய்முறைகள்](docs/ta/recipes.md) | பொதுவான சூழ்நிலைகளுக்கான நகலெடுத்து ஒட்டும் வடிவங்கள் |
 
-## ஒரு பார்வையில்
-
-```gdscript
-# Completed / canceled / pending forever.
-var a := Task.completed(123)
-var b := Task.canceled()
-var c := Task.never()
-
-# Wrap methods, signals and dynamic values.
-var d := Task.from_method_name(self, &"do_work")
-var e := Task.from_signal_name(self, &"finished")
-var f := Task.from(self, &"do_work", [1, 2])
-
-# Compose.
-var all := Task.all(a, d, 7)
-var first := Task.any(d, e)
-var settled := Task.all_settled(a, b)
-
-# Cancel a wait.
-var result: Variant = await Task.delay(10.0).wait(Cancel.timeout(1.0))
-```
-
 ## உரிமம்
 
 இந்தத் திட்டத்தின் அனைத்து உள்ளடக்கங்களும் இணைக்கப்பட்டுள்ள 🔗 [MIT](https://github.com/ydipeepo/godot-task/blob/main/LICENSE) உரிமத்தின் கீழ் வழங்கப்பட்டுள்ளன.
