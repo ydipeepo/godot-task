@@ -18,3 +18,6 @@ func 状態遷移() -> void:
 	await wait_defer()
 	is_true(cancel.is_requested())
 	are_equal(1, callsite.requested_count)
+
+func 名前() -> void:
+	are_equal(&"Cancel.deferred", Cancel.deferred().get_name())

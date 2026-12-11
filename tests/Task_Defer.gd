@@ -23,3 +23,15 @@ func 状態遷移_キャンセルあり_遅延() -> void:
 	is_true(task.is_pending())
 	is_null(await task.wait(Cancel.deferred()))
 	is_true(task.is_completed())
+
+func 状態遷移_wait_defer() -> void:
+	is_null(await Task.wait_defer())
+
+func 状態遷移_wait_defer_キャンセルあり_即時() -> void:
+	is_null(await Task.wait_defer(Cancel.canceled()))
+
+func 状態遷移_wait_defer_キャンセルあり_遅延() -> void:
+	is_null(await Task.wait_defer(Cancel.deferred()))
+
+func 名前() -> void:
+	are_equal(&"Task.defer", Task.defer().get_name())

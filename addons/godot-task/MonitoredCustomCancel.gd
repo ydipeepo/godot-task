@@ -1,5 +1,14 @@
-## Represents an extension point for implementing custom [Cancel]s.
-## If there is a possibility of deadlock, derive from [MonitoredCustomCancel].
+## [CustomCancel] that reports deadlocks to the add-on monitor.
+##
+## Derive from [MonitoredCustomCancel] instead of [CustomCancel] when a custom
+## cancel source can get stuck. Implement [method is_indefinitely_pending] to
+## describe the deadlock condition. The monitor checks pending instances once
+## per frame and requests cancellation after
+## [code]godot_task/monitor/confirm_frames[/code] consecutive [code]true[/code]
+## results (default [code]2[/code]).
+##
+## Monitoring is controlled by the [code]godot_task/monitor/*[/code] project
+## settings. It is intended as a safety net, not as normal control flow.
 @abstract
 class_name MonitoredCustomCancel extends CustomCancel
 
@@ -7,10 +16,12 @@ class_name MonitoredCustomCancel extends CustomCancel
 #	METHODS
 #-------------------------------------------------------------------------------
 
-## Returns whether this [MonitoredCustomCancel] is deadlocked.[br]
+## Returns whether this cancel source is deadlocked.[br]
 ## [br]
-## This method is called periodically until cancellation is requested on this [MonitoredCustomCancel].
-## It must be implemented to return [code]true[/code] when it's in a deadlock.
+## The monitor calls this while the cancel is pending. Return [code]true[/code]
+## only when no future event can request it. Consecutive [code]true[/code]
+## results (configured by [code]godot_task/monitor/confirm_frames[/code]) cause
+## [method CustomCancel.request] to be called.
 @abstract
 func is_indefinitely_pending() -> bool
 

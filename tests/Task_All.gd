@@ -389,3 +389,20 @@ func 状態遷移_入力_遅延_キャンセル含む_ラップされたリテ�
 	is_true(task.is_canceled())
 	is_null(await task.wait(Cancel.deferred()))
 	is_true(task.is_canceled())
+
+func 状態遷移_wait_all_v() -> void:
+	var result: Variant = await Task.wait_all_v([
+		Task.completed(1),
+		2,
+		Task.completed(3),
+	])
+	are_equal([1, 2, 3], result)
+
+func 状態遷移_wait_all_v_空() -> void:
+	are_equal([], await Task.wait_all_v([]))
+
+func 状態遷移_wait_all_v_キャンセルあり_即時() -> void:
+	is_null(await Task.wait_all_v([Task.never()], Cancel.canceled()))
+
+func 状態遷移_wait_all_v_キャンセルあり_遅延() -> void:
+	is_null(await Task.wait_all_v([Task.never()], Cancel.deferred()))

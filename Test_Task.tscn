@@ -230,6 +230,45 @@ mouse_filter = 2
 button_mask = 0
 text = "Cancel.merged()"
 
+[node name="CustomTask_Base" type="CheckBox" parent="Container/Content/Column_1" unique_id=918273645]
+unique_name_in_owner = true
+auto_translate_mode = 2
+visible = false
+texture_filter = 1
+texture_repeat = 1
+layout_mode = 2
+localize_numeral_system = false
+focus_mode = 0
+mouse_filter = 2
+button_mask = 0
+text = "CustomTask"
+
+[node name="CustomCancel_Base" type="CheckBox" parent="Container/Content/Column_1" unique_id=918273646]
+unique_name_in_owner = true
+auto_translate_mode = 2
+visible = false
+texture_filter = 1
+texture_repeat = 1
+layout_mode = 2
+localize_numeral_system = false
+focus_mode = 0
+mouse_filter = 2
+button_mask = 0
+text = "CustomCancel"
+
+[node name="Translation_Plugin" type="CheckBox" parent="Container/Content/Column_1" unique_id=918273647]
+unique_name_in_owner = true
+auto_translate_mode = 2
+visible = false
+texture_filter = 1
+texture_repeat = 1
+layout_mode = 2
+localize_numeral_system = false
+focus_mode = 0
+mouse_filter = 2
+button_mask = 0
+text = "Translations"
+
 [node name="Column_2" type="VBoxContainer" parent="Container/Content" unique_id=778838889]
 custom_minimum_size = Vector2(256, 0)
 layout_mode = 2

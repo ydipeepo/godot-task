@@ -1,5 +1,14 @@
-## Represents an extension point for implementing custom [Task]s.
-## If there is a possibility of deadlock, derive from [MonitoredCustomTask].
+## [CustomTask] that reports deadlocks to the add-on monitor.
+##
+## Derive from [MonitoredCustomTask] instead of [CustomTask] when a custom task
+## can wait forever by mistake. Implement [method is_indefinitely_pending] to
+## describe the deadlock condition. The monitor checks pending instances once
+## per frame and cancels the task after
+## [code]godot_task/monitor/confirm_frames[/code] consecutive [code]true[/code]
+## results (default [code]2[/code]).
+##
+## Monitoring is controlled by the [code]godot_task/monitor/*[/code] project
+## settings. It is intended as a safety net, not as normal control flow.
 @abstract
 class_name MonitoredCustomTask extends CustomTask
 
@@ -7,10 +16,12 @@ class_name MonitoredCustomTask extends CustomTask
 #	METHODS
 #-------------------------------------------------------------------------------
 
-## Returns whether this [MonitoredCustomTask] is deadlocked.[br]
+## Returns whether this task is deadlocked.[br]
 ## [br]
-## This method is called periodically until this [MonitoredCustomTask] is settled (either completed or canceled).
-## It must be implemented to return [code]true[/code] when it's in a deadlock.
+## The monitor calls this while the task is pending. Return [code]true[/code]
+## only when no future event can settle the task. Consecutive [code]true[/code]
+## results (configured by [code]godot_task/monitor/confirm_frames[/code]) cause
+## the task to be canceled.
 @abstract
 func is_indefinitely_pending() -> bool
 

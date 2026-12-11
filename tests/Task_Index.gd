@@ -389,3 +389,15 @@ func 状態遷移_入力_遅延_キャンセル含む_ラップされたリテ�
 	is_true(task.is_pending())
 	are_equal(0, await task.wait(Cancel.deferred()))
 	is_true(task.is_completed())
+
+func 状態遷移_wait_index_v() -> void:
+	are_equal(1, await Task.wait_index_v([Task.never(), Task.completed()]))
+
+func 状態遷移_wait_index_v_空() -> void:
+	is_null(await Task.wait_index_v([]))
+
+func 状態遷移_wait_index_v_キャンセルあり_即時() -> void:
+	is_null(await Task.wait_index_v([Task.never()], Cancel.canceled()))
+
+func 状態遷移_wait_index_v_キャンセルあり_遅延() -> void:
+	is_null(await Task.wait_index_v([Task.never()], Cancel.deferred()))

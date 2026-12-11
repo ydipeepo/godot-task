@@ -113,3 +113,6 @@ const _FROM_FILTERED_SIGNAL_CLASS := preload("res://addons/godot-task/core/cance
 const _FROM_SIGNAL_NAME_CLASS := preload("res://addons/godot-task/core/cancel/_FromSignalName.gd")
 const _FROM_SIGNAL_CLASS := preload("res://addons/godot-task/core/cancel/_FromSignal.gd")
 const _FROM_CLASS := preload("res://addons/godot-task/core/cancel/_From.gd")
+
+func 名前() -> void:
+	are_equal(&"Cancel.from", Cancel.from().get_name())
