@@ -6,10 +6,10 @@ uid="uid://dvxcwvm8igcyq"
 
 [deps]
 
-files=["res://addons/godot-task/plugin.ja.translation", "res://addons/godot-task/plugin.en.translation"]
+files=["res://addons/godot-task/plugin.ja.translation", "res://addons/godot-task/plugin.en.translation", "res://addons/godot-task/plugin.zh_Hans.translation", "res://addons/godot-task/plugin.zh_Hant.translation", "res://addons/godot-task/plugin.de.translation", "res://addons/godot-task/plugin.ko.translation", "res://addons/godot-task/plugin.pl.translation", "res://addons/godot-task/plugin.ms.translation", "res://addons/godot-task/plugin.ta.translation", "res://addons/godot-task/plugin.hu.translation", "res://addons/godot-task/plugin.nl.translation", "res://addons/godot-task/plugin.cs.translation", "res://addons/godot-task/plugin.fi.translation"]
 
 source_file="res://addons/godot-task/plugin.csv"
-dest_files=["res://addons/godot-task/plugin.ja.translation", "res://addons/godot-task/plugin.en.translation"]
+dest_files=["res://addons/godot-task/plugin.ja.translation", "res://addons/godot-task/plugin.en.translation", "res://addons/godot-task/plugin.zh_Hans.translation", "res://addons/godot-task/plugin.zh_Hant.translation", "res://addons/godot-task/plugin.de.translation", "res://addons/godot-task/plugin.ko.translation", "res://addons/godot-task/plugin.pl.translation", "res://addons/godot-task/plugin.ms.translation", "res://addons/godot-task/plugin.ta.translation", "res://addons/godot-task/plugin.hu.translation", "res://addons/godot-task/plugin.nl.translation", "res://addons/godot-task/plugin.cs.translation", "res://addons/godot-task/plugin.fi.translation"]
 
 [params]
 

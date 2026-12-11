@@ -218,19 +218,32 @@ static var _current: Node
 static var _translation_domain := _get_translation_domain()
 var _monitor_enable: bool
 var _monitor_max_recursion: int
+var _monitor_confirm_frames: int
 var _monitor_force_finalize_when_addon_exit_tree: bool
 var _monitor_cancel_weaks: Array[WeakRef]
 var _monitor_task_weaks: Array[WeakRef]
-var _monitor_indefinitely_pending_cancels: Array[MonitoredCustomCancel]
-var _monitor_indefinitely_pending_tasks: Array[MonitoredCustomTask]
+var _monitor_cancel_strikes: Dictionary[int, int]
+var _monitor_task_strikes: Dictionary[int, int]
+var _monitor_patrol_scheduled: bool
 var _suppress_error_message: bool
 var _enable_strict_method_validation: bool
 var _enable_strict_signal_validation: bool
 
 static func _get_translation_domain() -> TranslationDomain:
 	const TRANSLATIONS: Array[Translation] = [
-		preload("uid://c5e8jptv2tdcf"),
 		preload("uid://b6si5orohysyf"),
+		preload("uid://c5e8jptv2tdcf"),
+		preload("uid://bsv7eotfs0wef"),
+		preload("uid://c53y4s2w17prh"),
+		preload("uid://dgixfepmae4ni"),
+		preload("uid://bvx4lht7bqmbl"),
+		preload("uid://0c0msmiyucjr"),
+		preload("uid://mdya2ote0ox5"),
+		preload("uid://diardhti14345"),
+		preload("uid://deloyh1jhyola"),
+		preload("uid://bkldejsk1jw6j"),
+		preload("uid://b5gqoc5jpgt1t"),
+		preload("uid://t48fl0h4vyxy"),
 	]
 
 	var translation_domain := TranslationDomain.new()
@@ -238,75 +251,82 @@ static func _get_translation_domain() -> TranslationDomain:
 		translation_domain.add_translation(translation)
 	return translation_domain
 
-func _patrol_monitoreds_walk(recursion: int) -> void:
-	var remaining_cancel_weaks := 0
-	var cancel_index := 0
-	while cancel_index < _monitor_cancel_weaks.size():
-		var cancel_weak := _monitor_cancel_weaks[cancel_index]
+func _request_patrol() -> void:
+	if _monitor_patrol_scheduled:
+		return
+	_monitor_patrol_scheduled = true
+	_patrol_monitoreds_walk.call_deferred(_monitor_max_recursion)
+
+func _patrol_monitoreds_walk(followups_left: int) -> void:
+	_monitor_patrol_scheduled = false
+	var cancel_detected := _patrol_cancels()
+	var task_detected := _patrol_tasks()
+	if (cancel_detected or task_detected) and 0 < followups_left:
+		_monitor_patrol_scheduled = true
+		_patrol_monitoreds_walk.call_deferred(followups_left - 1)
+
+func _patrol_cancels() -> bool:
+	var detected := false
+	var pending_cancels: Array[MonitoredCustomCancel] = []
+	var next_strikes: Dictionary[int, int] = {}
+	var write_index := 0
+	for read_index: int in _monitor_cancel_weaks.size():
+		var cancel_weak := _monitor_cancel_weaks[read_index]
 		if cancel_weak == null:
-			cancel_index += 1
 			continue
 		var cancel := cancel_weak.get_ref() as MonitoredCustomCancel
-		if cancel == null:
-			_monitor_cancel_weaks[cancel_index] = null
-			cancel_index += 1
+		if cancel == null or cancel.is_requested():
 			continue
-		if not cancel.is_requested() and cancel.is_indefinitely_pending():
-			_monitor_cancel_weaks[cancel_index] = null
-			_monitor_indefinitely_pending_cancels.push_back(cancel)
-			cancel_index += 1
-			continue
-		cancel_index += 1
-		remaining_cancel_weaks += 1
-	if remaining_cancel_weaks == 0:
-		_monitor_cancel_weaks.clear()
+		var id := cancel.get_instance_id()
+		if cancel.is_indefinitely_pending():
+			var strikes: int = int(_monitor_cancel_strikes.get(id, 0)) + 1
+			if _monitor_confirm_frames <= strikes:
+				pending_cancels.push_back(cancel)
+				detected = true
+				continue
+			next_strikes[id] = strikes
+		_monitor_cancel_weaks[write_index] = cancel_weak
+		write_index += 1
+	_monitor_cancel_weaks.resize(write_index)
+	_monitor_cancel_strikes = next_strikes
+	for cancel: MonitoredCustomCancel in pending_cancels:
+		cancel.request()
+	return detected
 
-	var remaining_task_weaks := 0
-	var task_index := 0
-	while task_index < _monitor_task_weaks.size():
-		var task_weak := _monitor_task_weaks[task_index]
+func _patrol_tasks() -> bool:
+	var detected := false
+	var pending_tasks: Array[MonitoredCustomTask] = []
+	var next_strikes: Dictionary[int, int] = {}
+	var write_index := 0
+	for read_index: int in _monitor_task_weaks.size():
+		var task_weak := _monitor_task_weaks[read_index]
 		if task_weak == null:
-			task_index += 1
 			continue
 		var task := task_weak.get_ref() as MonitoredCustomTask
-		if task == null:
-			_monitor_task_weaks[task_index] = null
-			task_index += 1
+		if task == null or not task.is_pending():
 			continue
-		if task.is_pending() and task.is_indefinitely_pending():
-			_monitor_task_weaks[task_index] = null
-			_monitor_indefinitely_pending_tasks.push_back(task)
-			task_index += 1
-			continue
-		task_index += 1
-		remaining_task_weaks += 1
-	if remaining_cancel_weaks == 0:
-		_monitor_task_weaks.clear()
-
-	for cancel: MonitoredCustomCancel in _monitor_indefinitely_pending_cancels:
-		cancel.request()
-	_monitor_indefinitely_pending_cancels.clear()
-
-	for task: MonitoredCustomTask in _monitor_indefinitely_pending_tasks:
+		var id := task.get_instance_id()
+		if task.is_indefinitely_pending():
+			var strikes: int = int(_monitor_task_strikes.get(id, 0)) + 1
+			if _monitor_confirm_frames <= strikes:
+				pending_tasks.push_back(task)
+				detected = true
+				continue
+			next_strikes[id] = strikes
+		_monitor_task_weaks[write_index] = task_weak
+		write_index += 1
+	_monitor_task_weaks.resize(write_index)
+	_monitor_task_strikes = next_strikes
+	for task: MonitoredCustomTask in pending_tasks:
 		task.release_cancel()
-	_monitor_indefinitely_pending_tasks.clear()
-
-	if \
-		not _monitor_cancel_weaks.is_empty() or \
-		not _monitor_task_weaks.is_empty():
-
-		recursion -= 1
-		if 0 <= recursion:
-			_patrol_monitoreds_walk.call_deferred(recursion)
-
-func _patrol_monitoreds() -> void:
-	_patrol_monitoreds_walk.call_deferred(_monitor_max_recursion)
+	return detected
 
 func _enter_tree() -> void:
 	_current = self
 
 	_monitor_enable = ProjectSettings.get_setting("godot_task/monitor/enable", true)
-	_monitor_max_recursion = ProjectSettings.get_setting("godot_task/monitor/max_recursion", 3)
+	_monitor_max_recursion = maxi(0, int(ProjectSettings.get_setting("godot_task/monitor/max_recursion", 3)))
+	_monitor_confirm_frames = maxi(1, int(ProjectSettings.get_setting("godot_task/monitor/confirm_frames", 2)))
 	_monitor_force_finalize_when_addon_exit_tree = ProjectSettings.get_setting("godot_task/monitor/force_finalize_when_addon_exit_tree", true)
 	_suppress_error_message = ProjectSettings.get_setting("godot_task/debug/suppress_error_message", false)
 	_enable_strict_method_validation = ProjectSettings.get_setting("godot_task/debug/enable_strict_method_validation", false)
@@ -317,20 +337,20 @@ func _enter_tree() -> void:
 	tree.physics_frame.connect(_on_physics_frame)
 
 func _exit_tree() -> void:
-	if _monitor_enable:
-		if _monitor_force_finalize_when_addon_exit_tree:
-			if not _monitor_cancel_weaks.is_empty():
-				for cancel_weak: WeakRef in _monitor_cancel_weaks:
-					var cancel := cancel_weak.get_ref() as MonitoredCustomCancel
-					if cancel != null:
-						cancel.request()
-				_monitor_cancel_weaks.clear()
-			if not _monitor_task_weaks.is_empty():
-				for task_weak: WeakRef in _monitor_task_weaks:
-					var task := task_weak.get_ref() as MonitoredCustomTask
-					if task != null:
-						task.release_cancel()
-				_monitor_task_weaks.clear()
+	if _monitor_force_finalize_when_addon_exit_tree:
+		for cancel_weak: WeakRef in _monitor_cancel_weaks:
+			var cancel := cancel_weak.get_ref() as MonitoredCustomCancel
+			if cancel != null:
+				cancel.request()
+		for task_weak: WeakRef in _monitor_task_weaks:
+			var task := task_weak.get_ref() as MonitoredCustomTask
+			if task != null:
+				task.release_cancel()
+	_monitor_cancel_weaks.clear()
+	_monitor_task_weaks.clear()
+	_monitor_cancel_strikes.clear()
+	_monitor_task_strikes.clear()
+	_monitor_patrol_scheduled = false
 
 	var tree := get_tree()
 	tree.process_frame.disconnect(_on_process_frame)
@@ -340,12 +360,12 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	if _monitor_enable:
-		_patrol_monitoreds()
+		_request_patrol()
 	idle.emit(delta)
 
 func _physics_process(delta: float) -> void:
 	if _monitor_enable:
-		_patrol_monitoreds()
+		_request_patrol()
 	physics.emit(delta)
 
 func _on_process_frame() -> void:

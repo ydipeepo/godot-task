@@ -125,7 +125,7 @@ func カスケード_CustomTask_派生_キャンセルあり_遅延() -> void:
 func カスケード_Task_派生() -> void:
 	var task1 := TestTask.new()
 	var task2 := TestTask.new()
-	var task3 := Task.any(task1, task2)
+	var task3 := Task.race(task1, task2)
 	if not is_not_null(task3):
 		return
 	is_true(task1.is_pending())
@@ -139,14 +139,17 @@ func カスケード_Task_派生() -> void:
 func カスケード_Task_派生_キャンセルあり_即時() -> void:
 	var task1 := TestTask.new()
 	var task2 := TestTask.new()
-	var task3 := Task.any(task1, task2)
+	var task3 := Task.race(task1, task2)
 	if not is_not_null(task3):
 		return
 	is_true(task1.is_pending())
 	is_true(task2.is_pending())
 	is_true(task3.is_pending())
 	task1.release_complete.call_deferred()
-	is_null(await task3.wait(Cancel.deferred()))
+	var result: Variant = await task3.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	is_true(result.is_completed())
 	is_true(task1.is_completed())
 	is_true(task2.is_canceled())
 	is_true(task3.is_completed())
@@ -154,129 +157,162 @@ func カスケード_Task_派生_キャンセルあり_即時() -> void:
 func カスケード_Task_派生_キャンセルあり_遅延() -> void:
 	var task1 := TestTask.new()
 	var task2 := TestTask.new()
-	var task3 := Task.any(task1, task2)
+	var task3 := Task.race(task1, task2)
 	if not is_not_null(task3):
 		return
 	is_true(task1.is_pending())
 	is_true(task2.is_pending())
 	is_true(task3.is_pending())
 	task1.release_cancel.call_deferred()
-	is_null(await task3.wait(Cancel.deferred()))
+	var result: Variant = await task3.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	is_true(result.is_canceled())
 	is_true(task1.is_canceled())
 	is_true(task2.is_canceled())
-	is_true(task3.is_canceled())
+	is_true(task3.is_completed())
 
 func 状態遷移_入力_空() -> void:
-	var task := Task.any()
+	var task := Task.race()
 	if not is_not_null(task):
 		return
-	is_true(task.is_canceled())
-	is_null(await task.wait())
-	is_true(task.is_canceled())
-
-func 状態遷移_入力_空_キャンセルあり_即時() -> void:
-	var task := Task.any()
-	if not is_not_null(task):
-		return
-	is_true(task.is_canceled())
+	is_true(task.is_pending())
 	is_null(await task.wait(Cancel.canceled()))
 	is_true(task.is_canceled())
 
-func 状態遷移_入力_空_キャンセルあり_遅延() -> void:
-	var task := Task.any()
+func 状態遷移_入力_空_キャンセルあり_即時() -> void:
+	var task := Task.race()
 	if not is_not_null(task):
 		return
+	is_true(task.is_pending())
+	is_null(await task.wait(Cancel.timeout(0.0)))
 	is_true(task.is_canceled())
+
+func 状態遷移_入力_空_キャンセルあり_遅延() -> void:
+	var task := Task.race()
+	if not is_not_null(task):
+		return
+	is_true(task.is_pending())
 	is_null(await task.wait(Cancel.deferred()))
 	is_true(task.is_canceled())
 
 func 状態遷移_入力_リテラル() -> void:
-	var task := Task.any(12, 34, 56)
+	var task := Task.race(12, 34, 56)
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_リテラル_キャンセルあり_即時() -> void:
-	var task := Task.any(12, 34, 56)
+	var task := Task.race(12, 34, 56)
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.canceled()))
+	var result: Variant = await task.wait(Cancel.canceled())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_リテラル_キャンセルあり_遅延() -> void:
-	var task := Task.any(12, 34, 56)
+	var task := Task.race(12, 34, 56)
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.deferred()))
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_ラップされたリテラル() -> void:
-	var task := Task.any(Task.completed(12), Task.completed(34), Task.completed(56))
+	var task := Task.race(Task.completed(12), Task.completed(34), Task.completed(56))
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_ラップされたリテラル_キャンセルあり_即時() -> void:
-	var task := Task.any(Task.completed(12), Task.completed(34), Task.completed(56))
+	var task := Task.race(Task.completed(12), Task.completed(34), Task.completed(56))
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.canceled()))
+	var result: Variant = await task.wait(Cancel.canceled())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_ラップされたリテラル_キャンセルあり_遅延() -> void:
-	var task := Task.any(Task.completed(12), Task.completed(34), Task.completed(56))
+	var task := Task.race(Task.completed(12), Task.completed(34), Task.completed(56))
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.deferred()))
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_混合_ラップされたリテラル() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.noop_return, callsite.fork_return, callsite.noop_return)
+	var task := Task.race(callsite.noop_return, callsite.fork_return, callsite.noop_return)
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(123, await task.wait())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_混合_ラップされたリテラル_キャンセルあり_即時() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.noop_return, callsite.fork_return, callsite.noop_return)
+	var task := Task.race(callsite.noop_return, callsite.fork_return, callsite.noop_return)
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(123, await task.wait(Cancel.canceled()))
+	var result: Variant = await task.wait(Cancel.canceled())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_混合_ラップされたリテラル_キャンセルあり_遅延() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.noop_return, callsite.fork_return, callsite.noop_return)
+	var task := Task.race(callsite.noop_return, callsite.fork_return, callsite.noop_return)
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(123, await task.wait(Cancel.deferred()))
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_遅延_ラップされたリテラル() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.fork_return, callsite.fork_return, callsite.fork_return)
+	var task := Task.race(callsite.fork_return, callsite.fork_return, callsite.fork_return)
 	if not is_not_null(task):
 		return
 	is_true(task.is_pending())
-	are_equal(123, await task.wait())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_遅延_ラップされたリテラル_キャンセルあり_即時() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.fork_return, callsite.fork_return, callsite.fork_return)
+	var task := Task.race(callsite.fork_return, callsite.fork_return, callsite.fork_return)
 	if not is_not_null(task):
 		return
 	is_true(task.is_pending())
@@ -285,113 +321,176 @@ func 状態遷移_入力_遅延_ラップされたリテラル_キャンセル�
 
 func 状態遷移_入力_遅延_ラップされたリテラル_キャンセルあり_遅延() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.fork_return, callsite.fork_return, callsite.fork_return)
+	var task := Task.race(callsite.fork_return, callsite.fork_return, callsite.fork_return)
 	if not is_not_null(task):
 		return
 	is_true(task.is_pending())
-	are_equal(123, await task.wait(Cancel.deferred()))
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_キャンセル含む_リテラル() -> void:
-	var task := Task.any(12, 34, Task.canceled())
+	var task := Task.race(12, 34, Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_キャンセル含む_リテラル_キャンセルあり_即時() -> void:
-	var task := Task.any(12, 34, Task.canceled())
+	var task := Task.race(12, 34, Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.canceled()))
+	var result: Variant = await task.wait(Cancel.canceled())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_キャンセル含む_リテラル_キャンセルあり_遅延() -> void:
-	var task := Task.any(12, 34, Task.canceled())
+	var task := Task.race(12, 34, Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.deferred()))
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_キャンセル含む_ラップされたリテラル() -> void:
-	var task := Task.any(Task.completed(12), Task.completed(34), Task.canceled())
+	var task := Task.race(Task.completed(12), Task.completed(34), Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_キャンセル含む_ラップされたリテラル_キャンセルあり_即時() -> void:
-	var task := Task.any(Task.completed(12), Task.completed(34), Task.canceled())
+	var task := Task.race(Task.completed(12), Task.completed(34), Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.canceled()))
+	var result: Variant = await task.wait(Cancel.canceled())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_即時_キャンセル含む_ラップされたリテラル_キャンセルあり_遅延() -> void:
-	var task := Task.any(Task.completed(12), Task.completed(34), Task.canceled())
+	var task := Task.race(Task.completed(12), Task.completed(34), Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(12, await task.wait(Cancel.deferred()))
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(12, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_混合_キャンセル含む_ラップされたリテラル() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.noop_return, callsite.fork_return, Task.canceled())
+	var task := Task.race(callsite.noop_return, callsite.fork_return, Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(123, await task.wait())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_混合_キャンセル含む_ラップされたリテラル_キャンセルあり_即時() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.noop_return, callsite.fork_return, Task.canceled())
+	var task := Task.race(callsite.noop_return, callsite.fork_return, Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(123, await task.wait(Cancel.canceled()))
+	var result: Variant = await task.wait(Cancel.canceled())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_混合_キャンセル含む_ラップされたリテラル_キャンセルあり_遅延() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.noop_return, callsite.fork_return, Task.canceled())
+	var task := Task.race(callsite.noop_return, callsite.fork_return, Task.canceled())
 	if not is_not_null(task):
 		return
 	is_true(task.is_completed())
-	are_equal(123, await task.wait(Cancel.deferred()))
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	are_equal(123, await result.wait())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_遅延_キャンセル含む_ラップされたリテラル() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.fork_return, callsite.fork_return, Task.canceled())
+	var task := Task.race(callsite.fork_return, callsite.fork_return, Task.canceled())
 	if not is_not_null(task):
 		return
-	is_true(task.is_pending())
-	are_equal(123, await task.wait())
+	is_true(task.is_completed())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	is_true(result.is_canceled())
 	is_true(task.is_completed())
 
 func 状態遷移_入力_遅延_キャンセル含む_ラップされたリテラル_キャンセルあり_即時() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.fork_return, callsite.fork_return, Task.canceled())
+	var task := Task.race(callsite.fork_return, callsite.fork_return, Task.canceled())
 	if not is_not_null(task):
 		return
-	is_true(task.is_pending())
-	is_null(await task.wait(Cancel.canceled()))
-	is_true(task.is_canceled())
+	is_true(task.is_completed())
+	var result: Variant = await task.wait(Cancel.canceled())
+	if not is_instance_of_type(result, Task):
+		return
+	is_true(result.is_canceled())
+	is_true(task.is_completed())
 
 func 状態遷移_入力_遅延_キャンセル含む_ラップされたリテラル_キャンセルあり_遅延() -> void:
 	var callsite := Callsite.new(self)
-	var task := Task.any(callsite.fork_return, callsite.fork_return, Task.canceled())
+	var task := Task.race(callsite.fork_return, callsite.fork_return, Task.canceled())
 	if not is_not_null(task):
 		return
-	is_true(task.is_pending())
-	are_equal(123, await task.wait(Cancel.deferred()))
 	is_true(task.is_completed())
+	var result: Variant = await task.wait(Cancel.deferred())
+	if not is_instance_of_type(result, Task):
+		return
+	is_true(result.is_canceled())
+	is_true(task.is_completed())
+
+func 状態遷移_入力_即時_キャンセルのみ() -> void:
+	var task := Task.race(Task.canceled())
+	if not is_not_null(task):
+		return
+	is_true(task.is_completed())
+	var result: Variant = await task.wait()
+	if not is_instance_of_type(result, Task):
+		return
+	is_true(result.is_canceled())
+	is_true(task.is_completed())
+
+func 状態遷移_wait_race_v() -> void:
+	var result: Variant = await Task.wait_race_v([Task.completed(123), Task.never()])
+	if not is_instance_of_type(result, Task):
+		return
+	is_true(result.is_completed())
+	are_equal(123, await result.wait())
+
+func 状態遷移_wait_race_v_キャンセルあり_即時() -> void:
+	is_null(await Task.wait_race_v([Task.never()], Cancel.canceled()))
+
+func 状態遷移_wait_race_v_キャンセルあり_遅延() -> void:
+	is_null(await Task.wait_race_v([Task.never()], Cancel.deferred()))
 
 const _CANCELED_CLASS := preload("res://addons/godot-task/core/task/_Canceled.gd")

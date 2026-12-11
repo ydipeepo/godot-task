@@ -26,3 +26,16 @@ func 状態遷移_キャンセルあり_遅延() -> void:
 	is_true(task.is_canceled())
 
 const _AUTOLOAD_CLASS := preload("res://addons/godot-task/core/_Autoload.gd")
+
+func 状態遷移_wait_defer_idle_frame() -> void:
+	var result: Variant = await Task.wait_defer_idle_frame()
+	are_equal(0.0 if not _AUTOLOAD_CLASS.has_current() else _AUTOLOAD_CLASS.get_current().get_process_delta_time(), result)
+
+func 状態遷移_wait_defer_idle_frame_キャンセルあり_即時() -> void:
+	is_null(await Task.wait_defer_idle_frame(Cancel.canceled()))
+
+func 状態遷移_wait_defer_idle_frame_キャンセルあり_遅延() -> void:
+	is_null(await Task.wait_defer_idle_frame(Cancel.deferred()))
+
+func 名前() -> void:
+	are_equal(&"Task.defer_idle_frame", Task.defer_idle_frame().get_name())

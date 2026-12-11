@@ -24,3 +24,20 @@ func 状態遷移_0タイムアウト() -> void:
 	if not is_not_null(cancel):
 		return
 	is_true(cancel.is_requested())
+
+func 状態遷移_負タイムアウト() -> void:
+	var cancel := Cancel.timeout(-1.0)
+	if not is_not_null(cancel):
+		return
+	is_true(cancel.is_requested())
+
+func 名前() -> void:
+	are_equal(&"Cancel.timeout", Cancel.timeout(0.0).get_name())
+
+func 状態遷移_ポーズ無視_タイムスケール無視() -> void:
+	var cancel := Cancel.timeout(0.1, true, true)
+	if not is_not_null(cancel):
+		return
+	is_false(cancel.is_requested())
+	await wait_delay(0.1)
+	is_true(cancel.is_requested())

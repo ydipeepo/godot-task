@@ -839,7 +839,7 @@ func スコープ_フォーク_メソッド() -> void:
 			return
 		is_true(task2.is_pending())
 	is_true(task2.is_pending())
-	await wait_defer_process(1)
+	await wait_defer_process(2)
 	is_true(task2.is_canceled())
 	is_null(await task2.wait())
 	is_true(task2.is_canceled())
@@ -857,7 +857,7 @@ func スコープ_フォーク_メソッド_キャンセルあり_即時() -> vo
 			return
 		is_true(task2.is_pending())
 	is_true(task2.is_pending())
-	await wait_defer_process(1)
+	await wait_defer_process(2)
 	is_true(task2.is_canceled())
 	is_null(await task2.wait(Cancel.canceled()))
 	is_true(task2.is_canceled())
@@ -875,7 +875,7 @@ func スコープ_フォーク_メソッド_キャンセルあり_遅延() -> vo
 			return
 		is_true(task2.is_pending())
 	is_true(task2.is_pending())
-	await wait_defer_process(1)
+	await wait_defer_process(2)
 	is_true(task2.is_canceled())
 	is_null(await task2.wait(Cancel.deferred()))
 	is_true(task2.is_canceled())
@@ -941,7 +941,7 @@ func スコープ_フォーク_メソッド_待機_リテラル() -> void:
 			return
 		is_true(task2.is_pending())
 	is_true(task2.is_pending())
-	await wait_defer_process()
+	await wait_defer_process(2)
 	is_true(task2.is_canceled())
 	is_null(await task2.wait())
 	is_true(task2.is_canceled())
@@ -959,7 +959,7 @@ func スコープ_フォーク_メソッド_待機_リテラル_キャンセル�
 			return
 		is_true(task2.is_pending())
 	is_true(task2.is_pending())
-	await wait_defer_process()
+	await wait_defer_process(2)
 	is_true(task2.is_canceled())
 	is_null(await task2.wait(Cancel.canceled()))
 	is_true(task2.is_canceled())
@@ -977,7 +977,7 @@ func スコープ_フォーク_メソッド_待機_リテラル_キャンセル�
 			return
 		is_true(task2.is_pending())
 	is_true(task2.is_pending())
-	await wait_defer_process()
+	await wait_defer_process(2)
 	is_true(task2.is_canceled())
 	is_null(await task2.wait(Cancel.deferred()))
 	is_true(task2.is_canceled())

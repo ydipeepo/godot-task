@@ -34,7 +34,8 @@ func _disable_plugin() -> void:
 
 func _enter_tree() -> void:
 	_add_setting("godot_task/monitor/enable", true)
-	_add_setting("godot_task/monitor/max_recursion", 3, PROPERTY_HINT_RANGE, "1,100")
+	_add_setting("godot_task/monitor/max_recursion", 3, PROPERTY_HINT_RANGE, "0,100")
+	_add_setting("godot_task/monitor/confirm_frames", 2, PROPERTY_HINT_RANGE, "1,100")
 	_add_setting("godot_task/monitor/force_finalize_when_addon_exit_tree", true)
 	_add_setting("godot_task/debug/suppress_error_message", false)
 	_add_setting("godot_task/debug/enable_strict_method_validation", false)
@@ -43,6 +44,7 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	ProjectSettings.clear("godot_task/monitor/enable")
 	ProjectSettings.clear("godot_task/monitor/max_recursion")
+	ProjectSettings.clear("godot_task/monitor/confirm_frames")
 	ProjectSettings.clear("godot_task/monitor/force_finalize_when_addon_exit_tree")
 	ProjectSettings.clear("godot_task/debug/suppress_error_message")
 	ProjectSettings.clear("godot_task/debug/enable_strict_method_validation")

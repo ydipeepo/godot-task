@@ -1,6 +1,29 @@
-## Represents an extension point for implementing custom [Task]s.
-## Generally, you should derive from [CustomTask], or
-## from [MonitoredCustomTask] if there is a possibility of deadlock.
+## Base class for implementing custom [Task]s.
+##
+## Derive from [CustomTask] to connect an external event to a [Task]. Call
+## [method release_complete] or [method release_cancel] exactly once when the
+## operation settles; [method finalize] is then called exactly once.
+##
+## [b]Minimal implementation[/b]
+## [codeblock]
+## class MyTask extends CustomTask:
+##     func _init() -> void:
+##         super(&"MyTask")
+##         release_complete.call_deferred(123)
+##
+##     func finalize() -> void:
+##         pass # disconnect signals, release resources, ...
+## [/codeblock]
+##
+## [b]Waiting for another task[/b]
+## When a custom task awaits another [CustomTask], use
+## [method temporary_wait] / [method temporary_release] instead of
+## [method Task.wait] so the inner task is not disturbed by the outer wait.
+## When it awaits a plain [Task], pass [method get_cascade_cancel] as the cancel
+## argument.
+##
+## If a custom task can wait forever because of a bug, derive from
+## [MonitoredCustomTask] so the add-on can detect and cancel the deadlock.
 @abstract
 class_name CustomTask extends Task
 
@@ -8,29 +31,51 @@ class_name CustomTask extends Task
 #	METHODS
 #-------------------------------------------------------------------------------
 
-## Returns the name of this [Task].
-## It is the implementation of [method Task.get_name].
+## Returns the debug name passed to the constructor.[br]
+## [br]
+## Implements [method Task.get_name]. The name is not unique.
 func get_name() -> StringName:
 	return _name
 
-## Returns the status of this [Task].
-## It is the implementation of [method Task.get_state].
+## Returns the current state maintained by this class.[br]
+## [br]
+## Implements [method Task.get_state]. The value is always one of the
+## [code]Task.STATE_*[/code] constants.
 func get_state() -> int:
 	return _state
 
-## Returns [Cancel] for cascade.[br]
+## Returns a [Cancel] that is requested when this task settles.[br]
 ## [br]
-## Specify this cancellation when a cancellation needs to be cascaded to the input [Task].
-## It is synchronized with the cancellation of this [Task].
+## Pass this cancel to [method Task.wait] for the tasks this task awaits. When
+## this task completes or is canceled, the returned cancel is requested, which
+## stops the child waits and prevents leaking pending children.
+## [br]
+## [br]
+## [b]Returns:[/b] A shared cancel source owned by this task. Do not request it
+## manually; this task requests it in [method release_complete] and
+## [method release_cancel]. If the task is already settled, the returned cancel
+## is requested immediately.
 func get_cascade_cancel() -> Cancel:
 	if _cascade.is_empty():
 		_cascade = Cancel.with_operators()
+	if \
+		(_state == STATE_COMPLETED or _state == STATE_CANCELED) and \
+		not _cascade[0].is_requested():
+
+		_cascade[1].call()
 	return _cascade[0]
 
-## Waits until this [Task] is settled (either completed or canceled).
-## It is the implementation of [method Task.wait].[br]
+## Waits until this task is settled.[br]
 ## [br]
-## [b]Note:[/b] Calling [method release_complete] or [method release_cancel] is only valid once.
+## Implements [method Task.wait]. The state becomes
+## [constant Task.STATE_PENDING_WITH_WAITERS] while a caller is blocked, then
+## returns the stored result.
+## [param cancel]: Optional cancellation source. A request cancels this task.
+## [b]Returns:[/b] The stored result, or [code]null[/code] if canceled.
+## [note]The result is returned as stored; inspect [method Task.is_completed]
+## and [method Task.is_canceled] when [code]null[/code] is ambiguous.[/note]
+## [note]Calling [method release_complete] or [method release_cancel] is
+## only valid once.[/note]
 func wait(cancel: Cancel = null) -> Variant:
 	if _state == STATE_PENDING:
 		_state = STATE_PENDING_WITH_WAITERS
@@ -45,9 +90,12 @@ func wait(cancel: Cancel = null) -> Variant:
 			release_cancel()
 	return _result
 
-## Sets the result and transitions to the completed state then releasing any blocked [method Task.wait] callers.[br]
+## Stores [param result], transitions to [constant Task.STATE_COMPLETED], and
+## releases blocked [method Task.wait] callers.[br]
 ## [br]
-## [b]Note:[/b] Calling [method release_complete] or [method release_cancel] is only valid once.
+## [param result]: The value returned by [method wait]. Defaults to [code]null[/code].
+## [note]Call this exactly once per instance. Calling it after the task is
+## already settled has no effect.[/note]
 func release_complete(result: Variant = null) -> void:
 	match _state:
 		STATE_PENDING:
@@ -63,8 +111,13 @@ func release_complete(result: Variant = null) -> void:
 				_cascade[1].call()
 			finalize()
 			_release.emit(null)
+	_temporary_released.clear()
 
-## Transitions to the canceled state then releases any blocked [method Task.wait] callers.
+## Transitions to [constant Task.STATE_CANCELED] and releases blocked
+## [method Task.wait] callers.[br]
+## [br]
+## [note]Call this exactly once per instance. Calling it after the task is
+## already settled has no effect.[/note]
 func release_cancel() -> void:
 	match _state:
 		STATE_PENDING:
@@ -78,9 +131,17 @@ func release_cancel() -> void:
 				_cascade[1].call()
 			finalize()
 			_release.emit(null)
+	_temporary_released.clear()
 
-## When waiting for other [CustomTask], please call this method instead of [method Task.wait].
-## [method temporary_wait] waits like the [method Task.wait] but does not have side effects on that [CustomTask].
+## Waits for another [CustomTask] without registering a [method Task.wait] side
+## effect on it.[br]
+## [br]
+## Use this instead of [method Task.wait] when one custom task waits for another.
+## Unlike [method Task.wait], this method does not connect the caller's cancel and
+## can be released selectively with [method temporary_release].
+## [param object]: The waiting object. Pass [code]self[/code].
+## [b]Returns:[/b] The stored result when released.
+## A release that happened before this call is remembered, so it is not lost.
 ## [codeblock]
 ## var result: Variant
 ## if task is CustomTask:
@@ -88,31 +149,51 @@ func release_cancel() -> void:
 ## else:
 ##     result = await task.wait(cascade_cancel)
 ## [/codeblock]
-## [b]Note:[/b] If you call [method temporary_wait], you must also call [method temporary_release] as a pair.
+## [note]If you call [method temporary_wait], you must also call [method temporary_release] as a pair.[/note]
 func temporary_wait(object: Object) -> Variant:
+	var object_id := object.get_instance_id() if is_instance_valid(object) else 0
+	if _temporary_released.has(object_id):
+		return _result
 	if _state == STATE_PENDING:
 		_state = STATE_PENDING_WITH_WAITERS
 	if _state == STATE_PENDING_WITH_WAITERS:
 		while true:
+			if _temporary_released.has(object_id):
+				break
 			var source: Object = await _release
 			if source == null or source == object: break
 	return _result
 
-## Releases the wait caused by the [method temporary_wait] method.
+## Releases a wait created by [method temporary_wait] for [param object].[br]
+## [br]
+## [param object]: The same object passed to [method temporary_wait].
+## The first release for each object is remembered even if no waiter is active,
+## and later calls for the same object are ignored.
+## [note]Every [method temporary_wait] call needs a matching call to this
+## method, normally from [method finalize].[/note]
 ## [codeblock]
 ## if task is CustomTask:
 ##     task.temporary_release(self)
 ## [/codeblock]
-## [b]Note:[/b] If you call [method temporary_wait], you must also call [method temporary_release] as a pair.
+## [note]If you call [method temporary_wait], you must also call [method temporary_release] as a pair.[/note]
 func temporary_release(object: Object) -> void:
-	match _state:
-		STATE_PENDING_WITH_WAITERS:
-			_release.emit(object)
+	if not is_instance_valid(object):
+		return
+	var object_id := object.get_instance_id()
+	if _temporary_released.has(object_id):
+		return
+	if _state != STATE_PENDING and _state != STATE_PENDING_WITH_WAITERS:
+		return
+	_temporary_released[object_id] = true
+	if _state == STATE_PENDING_WITH_WAITERS:
+		_release.emit(object)
 
-## This method is called for perform cleanup processing when the state is settled (either completed or canceled).[br]
+## Called exactly once when this task settles (completed or canceled).[br]
 ## [br]
-## For example, it implements cleanup processes such as releasing resources or disconnecting signals, etc.
-## And it is called only once per [CustomTask] instance. So you [b]MUST NOT[/b] call it directly.
+## Override this method to disconnect signals, release resources, and call
+## [method temporary_release] for any task this instance is still waiting on.
+## [note]This method is called by the framework. Do [b]not[/b] call it
+## directly.[/note]
 @abstract
 func finalize() -> void
 
@@ -124,6 +205,7 @@ var _name: StringName
 var _state: int = STATE_PENDING
 var _result: Variant
 var _cascade: Array
+var _temporary_released: Dictionary[int, bool]
 
 func _init(name: StringName) -> void:
 	_name = name

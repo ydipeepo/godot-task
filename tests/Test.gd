@@ -1,3 +1,25 @@
+## Base class for the repository's self-contained test suite.
+##
+## Create one script per target under [code]tests/[/code] and make it extend
+## [Test]. Every public method whose name is not a helper is treated as a test
+## case and executed by [method wait].
+##
+## [b]Example[/b]
+## [codeblock]
+## class_name Task_Example extends Test
+##
+## func 状態遷移() -> void:
+##     var task := Task.completed(123)
+##     is_true(task.is_completed())
+##     are_equal(123, await task.wait())
+## [/codeblock]
+##
+## Assertion helpers record failures instead of aborting, so one case can report
+## several failed assertions. Await the runner once per test class:
+## [codeblock]
+## var test := Task_Example.new()
+## var passed := await test.wait()
+## [/codeblock]
 @abstract
 class_name Test
 
@@ -5,26 +27,31 @@ class_name Test
 #	METHODS
 #-------------------------------------------------------------------------------
 
+## Yields [param repeat] + 1 deferred idle turns.
 func wait_defer(repeat := 0) -> void:
 	while 0 <= repeat:
 		emit_signal.call_deferred(_deferred.get_name())
 		await _deferred
 		repeat -= 1
 
+## Yields [param repeat] + 1 processing frames.
 func wait_defer_process(repeat := 0) -> void:
 	while 0 <= repeat:
 		await _tree.process_frame
 		repeat -= 1
 
+## Yields processing frames. Kept for symmetry with [method wait_defer_process].
 func wait_defer_physics(repeat := 0) -> void:
 	while 0 <= repeat:
 		await _tree.process_frame
 		repeat -= 1
 
+## Waits for [param timeout] seconds using a [SceneTreeTimer].
 func wait_delay(timeout: float) -> void:
 	var timer := _tree.create_timer(timeout)
 	await timer.timeout
 
+## Asserts that [param value] is a [bool] equal to [code]true[/code].
 func is_true(value: Variant, message := "") -> bool:
 	var result := {
 		"condition": typeof(value) == TYPE_BOOL and value,
@@ -35,6 +62,7 @@ func is_true(value: Variant, message := "") -> bool:
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Asserts that [param value] is a [bool] equal to [code]false[/code].
 func is_false(value: Variant, message := "") -> bool:
 	var result := {
 		"condition": typeof(value) == TYPE_BOOL and not value,
@@ -45,6 +73,7 @@ func is_false(value: Variant, message := "") -> bool:
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Asserts that [param value] is [code]null[/code].
 func is_null(value: Variant, message := "") -> bool:
 	var result := {
 		"condition": typeof(value) == TYPE_NIL,
@@ -55,6 +84,7 @@ func is_null(value: Variant, message := "") -> bool:
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Asserts that [param value] is not [code]null[/code].
 func is_not_null(value: Variant, message := "") -> bool:
 	var result := {
 		"condition": typeof(value) != TYPE_NIL,
@@ -65,6 +95,7 @@ func is_not_null(value: Variant, message := "") -> bool:
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Asserts that [param value] is an instance of [param expected_type].
 func is_instance_of_type(
 	value: Variant,
 	expected_type: Variant,
@@ -79,6 +110,7 @@ func is_instance_of_type(
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Asserts that [param value] is an empty string, array, dictionary, or packed array.
 func is_empty(value: Variant, message := "") -> bool:
 	var result := {
 		"condition": false,
@@ -104,6 +136,7 @@ func is_empty(value: Variant, message := "") -> bool:
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Asserts that [param value] is a non-empty string, array, dictionary, or packed array.
 func is_not_empty(value: Variant, message := "") -> bool:
 	var result := {
 		"condition": false,
@@ -129,6 +162,9 @@ func is_not_empty(value: Variant, message := "") -> bool:
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Asserts that [param value] equals [param expected].
+## Floats and vector-like values use approximate comparison; arrays are compared
+## element by element.
 func are_equal(expected: Variant, value: Variant, message := "") -> bool:
 	var result := {
 		"condition": false,
@@ -185,12 +221,14 @@ func are_equal(expected: Variant, value: Variant, message := "") -> bool:
 	_case_assert_results.push_back(result)
 	return result.condition
 
+## Sets the arguments passed to [param case_method] when [method wait] runs it.
 func set_params(case_method: Callable, ...case_params: Array) -> void:
 	assert(case_method.get_object() == self)
 	assert(not case_method.get_method() in _unrelated_method_names)
 
 	_case_params.get_or_add(case_method.get_method(), case_params)
 
+## Removes [param case_method] from the cases run by [method wait].
 func unrelate(case_method: Callable) -> void:
 	assert(case_method.get_object() == self)
 	assert(not case_method.get_method() in _unrelated_method_names)
@@ -199,6 +237,8 @@ func unrelate(case_method: Callable) -> void:
 	if index != -1:
 		_case_method_names.remove_at(index)
 
+## Runs every discovered test case in declaration order.
+## [b]Returns:[/b] [code]true[/code] if all cases passed.
 func wait() -> bool:
 	const RULE_M1 := "[color=#CCC]╺[/color] "
 	const RULE_T1 := "[color=#CCC]┍[/color] "

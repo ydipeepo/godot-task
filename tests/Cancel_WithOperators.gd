@@ -19,3 +19,9 @@ func 状態遷移() -> void:
 	opers[1].call()
 	is_true(opers[0].is_requested())
 	are_equal(1, callsite.requested_count)
+
+func 名前() -> void:
+	var opers := Cancel.with_operators()
+	if not is_not_empty(opers):
+		return
+	are_equal(&"Cancel.with_operators", opers[0].get_name())

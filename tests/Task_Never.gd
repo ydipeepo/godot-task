@@ -21,3 +21,9 @@ func 状態遷移_キャンセルあり_遅延() -> void:
 	is_true(task.is_pending())
 	is_null(await task.wait(Cancel.deferred()))
 	is_true(task.is_canceled())
+
+func 状態_未決定() -> void:
+	var task := Task.never()
+	is_true(task.is_pending())
+	are_equal(Task.STATE_PENDING, task.get_state())
+	are_equal(&"Task.never", task.get_name())

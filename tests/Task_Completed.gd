@@ -83,3 +83,9 @@ func スコープ_待機_参照_キャンセルあり_遅延() -> void:
 		is_true(task.is_completed())
 		are_equal(2, ref.get_reference_count())
 	are_equal(1, ref.get_reference_count())
+
+func 状態_完了() -> void:
+	var task := Task.completed()
+	is_true(task.is_completed())
+	are_equal(Task.STATE_COMPLETED, task.get_state())
+	are_equal(&"Task.completed", task.get_name())

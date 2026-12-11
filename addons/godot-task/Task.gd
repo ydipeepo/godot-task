@@ -1,10 +1,51 @@
-## Represents the cancellation or completion of an asynchronous operation and its resulting value.
+## Represents a future-determined value produced by an asynchronous operation.
 ##
-## [Task] is a proxy for a value that may not be known at the time of its creation.
-## It is a class that can link the completion of a signal or coroutine with a result or failure.
-## This allows signals or coroutines to return values in the same way as synchronous methods,
-## by returning a [Task] that will provide the value at some future point,
-## instead of returning the result value directly.
+## A [Task] is a proxy for a value that may not be known when it is created. It
+## links the completion of a signal or coroutine to either a result or a
+## cancellation, so signals and coroutines can return a value like synchronous
+## methods do without blocking the caller.
+##
+## [b]Lifecycle[/b]
+## A [Task] is always in exactly one of these states:
+## [codeblock]
+## STATE_PENDING
+##   -> STATE_PENDING_WITH_WAITERS   (at least one caller is awaiting wait())
+##   -> STATE_COMPLETED              (terminal, result available)
+##   -> STATE_CANCELED               (terminal, no result)
+## [/codeblock]
+## Once a [Task] reaches [constant STATE_COMPLETED] or [constant STATE_CANCELED],
+## it never changes state again.
+##
+## [b]Reading the result[/b]
+## [codeblock]
+## var task := Task.delay(0.5)
+## var result: Variant = await task.wait()
+## if task.is_completed():
+##     print(result) # 0.5
+## elif task.is_canceled():
+##     print("canceled")
+## [/codeblock]
+## [method wait] returns the result when the task completed and [code]null[/code]
+## when it was canceled. Check [method is_completed] / [method is_canceled] when
+## [code]null[/code] is a valid result.
+##
+## [b]Cancellation[/b]
+## Passing a [Cancel] to [method wait] interrupts that wait and also cancels the
+## [Task] itself, so the state seen after [method wait] is always completed or
+## canceled. Custom tasks can pass [method CustomTask.get_cascade_cancel] to the
+## tasks they await to propagate cancellation.
+##
+## [b]INIT values[/b]
+## Many factory methods accept INIT values. An INIT is normalized by [method from]:
+## a [Task], [Callable], [Signal], [Object] plus name/arguments, or a plain value.
+## Plain values become an already-completed [Task].
+##
+## [b]AI usage[/b]
+## - Always [code]await[/code] [method wait] and check the state afterwards.
+## - Prefer the combinator factories ([method all], [method any], [method race],
+##   [method all_settled], [method count], [method index]) over manual signal wiring.
+## - Use only the documented factory methods. Classes whose names start with an
+##   underscore are internal implementation details.
 
 @abstract
 class_name Task extends Awaitable
@@ -13,85 +54,103 @@ class_name Task extends Awaitable
 #	CONSTANTS
 #-------------------------------------------------------------------------------
 
-## Represents a state waiting for a result.
+## Initial state: no result yet and no caller blocked in [method wait].
+## The state changes when the task settles or when a caller starts waiting.
 const STATE_PENDING := 0
 
-## Represents a state waiting for a result,
-## with one or more calls blocked by [method wait].
+## Pending state with at least one caller blocked in [method wait].
+## This is an internal distinction; use [method is_pending] to test both pending
+## states without caring which one applies.
 const STATE_PENDING_WITH_WAITERS := 1
 
-## Represents a completed state. The state will no longer change.
+## Completed state. The result is available and the state will never change.
 const STATE_COMPLETED := 2
 
-## Represents a canceled state. The state will no longer change.
+## Canceled state. There is no result and the state will never change.
 const STATE_CANCELED := 3
 
-## Represents a placeholder for omitting filter matches.
-## Used in [method from_filtered_signal] and [method from_filtered_signal_name].
+## Wildcard filter value used by [method from_filtered_signal] and
+## [method from_filtered_signal_name].[br]
+## [br]
+## When an element of the filter [Array] is [constant SKIP], that signal argument
+## is not compared and matches any value.
 const SKIP: Object = preload("uid://d2va1f1opsrlq")
 
 #-------------------------------------------------------------------------------
 #	METHODS
 #-------------------------------------------------------------------------------
 
-## Creates a [Task] that's completed with the specified result.
+## Creates a [Task] that is already completed with [param result].[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param result]: The value returned by [method wait]. Defaults to [code]null[/code].
+## [br]
+## [b]Returns:[/b] A task in [constant STATE_COMPLETED].
 ## [codeblock]
-## var t = Task.completed(123)
-## var r = await t.wait()
+## var t := Task.completed(123)
+## var r: Variant = await t.wait()
 ## assert(t.is_completed())
 ## assert(r == 123)
 ## [/codeblock]
 static func completed(result: Variant = null) -> Task:
 	return preload("uid://cxtfk6753t3x5").create(result)
 
-## Creates a [Task] that's canceled.
+## Creates a [Task] that is already canceled.[br]
+## [br]
+## [b]Returns:[/b] A task in [constant STATE_CANCELED]. [method wait] returns
+## [code]null[/code].
 ## [codeblock]
-## var t = Task.canceled()
-## var r = await t.wait()
+## var t := Task.canceled()
+## var r: Variant = await t.wait()
 ## assert(t.is_canceled())
 ## assert(r == null)
 ## [/codeblock]
 static func canceled() -> Task:
 	return preload("uid://cs53oltrhgj3q").create()
 
-## Creates a [Task] that's neither completed nor canceled.
+## Creates a [Task] that never completes by itself.[br]
+## [br]
+## [b]Returns:[/b] A task in [constant STATE_PENDING] that has no result source.
 ## [codeblock]
-## var t = Task.never()
+## var t := Task.never()
 ## assert(t.is_pending())
+## var r: Variant = await t.wait(Cancel.timeout(1.0))
+## assert(t.is_canceled())
 ## [/codeblock]
-## [b]Note:[/b] It can only be canceled by passing [Cancel].
+## [note]It can only be canceled by passing a [Cancel] to [method wait].[/note]
 static func never() -> Task:
 	return preload("uid://dnj148hmipgia").create()
 
-## Returns an [Array] containing [Task] and [Callable] to complete it,
-## and [Callable] to cancel it.
+## Creates a pending [Task] together with the callables that settle it.[br]
+## [br]
+## [b]Returns:[/b] [code][Task, complete: Callable, cancel: Callable][/code].
 ## [codeblock]
-## var opers = Task.with_operators()
-## # opers[0] is Task
-## # opers[1] is Callable for complete
-## # opers[2] is Callable for cancel
+## var opers := Task.with_operators()
+## var task: Task = opers[0]
+## var complete: Callable = opers[1]
+## var cancel: Callable = opers[2]
 ##
-## # ...
-##
-## opers[1].call()
-##
-## # ...
+## complete.call(123) # task becomes completed with 123
+## # or:
+## cancel.call()      # task becomes canceled
 ## [/codeblock]
-## You can also optionally specify the result:
-## [codeblock]
-## # ...
-##
-## opers[1].call(123)
-## [/codeblock]
+## [note]Call exactly one of the two callables, and call it only once.[/note]
 static func with_operators() -> Array:
 	return preload("uid://cgvk8ffourjr8").create()
 
-## Creates a [Task] from the specified method defined on an object.
+## Creates a [Task] that invokes the method named [param method_name] on [param object].[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param object]: The receiver. It must be valid and must define the method.
+## - [param method_name]: The method to call. Defaults to [code]&"wait"[/code].
+## [br]
+## [b]Returns:[/b] A task that completes with the method's return value, or
+## cancels when the method calls its cancellation [Callable].
 ## [codeblock]
 ## func f():
 ##     return 123
 ##
-## var t = Task.from_method_name(self, &"f")
+## var t := Task.from_method_name(self, &"f")
 ## var r = await t.wait()
 ## assert(t.is_completed())
 ## assert(r == 123)
@@ -107,11 +166,19 @@ static func with_operators() -> Array:
 ## assert(t.is_canceled())
 ## assert(r == null)
 ## [/codeblock]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## [note]This [Task] holds a strong reference to [param object] until it is
+## completed or canceled. Use [method from_method] when no object reference is
+## needed.[/note]
 static func from_method_name(object: Object, method_name := &"wait") -> Task:
 	return preload("uid://dy8sicj8lrg8y").create(object, method_name)
 
-## Creates a [Task] from the specified method.
+## Creates a [Task] that invokes [param method].[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param method]: The [Callable] to invoke. It may be a coroutine.
+## [br]
+## [b]Returns:[/b] A task that completes with the method's return value, or
+## cancels when the method calls its cancellation [Callable].
 ## [codeblock]
 ## func f():
 ##     return 123
@@ -135,19 +202,29 @@ static func from_method_name(object: Object, method_name := &"wait") -> Task:
 static func from_method(method: Callable) -> Task:
 	return preload("uid://dxdjtx2f1e176").create(method)
 
-## Creates a [Task] from the specified method defined on an object with the arguments binding.
-## It is another interface of [method from_bound_method_name], not a vararg [param bind_args].[br]
+## Non-vararg variant of [method from_bound_method_name].[br]
 ## [br]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## Use this form when the arguments are already stored in an [Array]. It is
+## otherwise identical to [method from_bound_method_name].
+## [note]This [Task] holds a strong reference to [param object] until it is
+## completed or canceled.[/note]
 static func from_bound_method_name_v(object: Object, method_name: StringName, bind_args: Array) -> Task:
 	return preload("uid://0qyj5d0p0hoo").create(object, method_name, bind_args)
 
-## Creates a [Task] from the specified method defined on an object with the arguments binding.
+## Creates a [Task] that invokes the named method on [param object] with bound arguments.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param object]: The receiver. It must be valid and must define the method.
+## - [param method_name]: The method to call.
+## - [param bind_args]: Arguments prepended to the call. Defaults to none.
+## [br]
+## [b]Returns:[/b] A task that completes with the method's return value, or
+## cancels when the method calls its cancellation [Callable].
 ## [codeblock]
 ## func f(a, b):
 ##     return a + b
 ##
-## var t = Task.from_bound_method_name(self, &"f", 45, 78)
+## var t := Task.from_bound_method_name(self, &"f", 45, 78)
 ## var r = await t.wait()
 ## assert(t.is_completed())
 ## assert(r == 123)
@@ -163,21 +240,30 @@ static func from_bound_method_name_v(object: Object, method_name: StringName, bi
 ## assert(t.is_canceled())
 ## assert(r == null)
 ## [/codeblock]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## [note]This [Task] holds a strong reference to [param object] until it is
+## completed or canceled.[/note]
 static func from_bound_method_name(object: Object, method_name: StringName, ...bind_args: Array) -> Task:
 	return from_bound_method_name_v(object, method_name, bind_args)
 
-## Creates a [Task] from the specified method with the arguments binding.
-## It is another interface of [method from_bound_method], not a vararg [param bind_args].
+## Non-vararg variant of [method from_bound_method].[br]
+## [br]
+## Use this form when the bound arguments are already stored in an [Array].
 static func from_bound_method_v(method: Callable, bind_args: Array) -> Task:
 	return preload("uid://cw5fbusiiwqmv").create(method, bind_args)
 
-## Creates a [Task] from the specified method with the arguments binding.
+## Creates a [Task] that invokes [param method] with bound arguments.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param method]: The [Callable] to invoke.
+## - [param bind_args]: Arguments prepended to the call. Defaults to none.
+## [br]
+## [b]Returns:[/b] A task that completes with the method's return value, or
+## cancels when the method calls its cancellation [Callable].
 ## [codeblock]
 ## func f(a, b):
 ##     return a + b
 ##
-## var t = Task.from_bound_method(f, 45, 78)
+## var t := Task.from_bound_method(f, 45, 78)
 ## var r = await t.wait()
 ## assert(t.is_completed())
 ## assert(r == 123)
@@ -196,11 +282,17 @@ static func from_bound_method_v(method: Callable, bind_args: Array) -> Task:
 static func from_bound_method(method: Callable, ...bind_args: Array) -> Task:
 	return from_bound_method_v(method, bind_args)
 
-## Creates a [Task] from the specified signal defined on an object.
+## Creates a [Task] that completes when the named signal on [param object] is emitted.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param object]: The signal owner. It must be valid and must define the signal.
+## - [param signal_name]: The signal to observe. Defaults to [code]&"completed"[/code].
+## [br]
+## [b]Returns:[/b] A task whose result is an [Array] containing the signal arguments.
 ## [codeblock]
 ## signal s
 ##
-## var t = Task.from_signal_name(self, &"s")
+## var t := Task.from_signal_name(self, &"s")
 ## s.emit()
 ## var r = await t.wait()
 ## assert(t.is_completed())
@@ -218,15 +310,21 @@ static func from_bound_method(method: Callable, ...bind_args: Array) -> Task:
 ## [/codeblock]
 ## The result of this [Task] will be an [Array] containing the signal arguments.[br]
 ## [br]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## [note]This [Task] holds a strong reference to [param object] until it is
+## completed or canceled.[/note]
 static func from_signal_name(object: Object, signal_name := &"completed") -> Task:
 	return preload("uid://bcixwy06v8s6n").create(object, signal_name)
 
-## Creates a [Task] from the specified signal.
+## Creates a [Task] that completes when [param signal_] is emitted.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param signal_]: The signal to observe. It must be associated with a live object.
+## [br]
+## [b]Returns:[/b] A task whose result is an [Array] containing the signal arguments.
 ## [codeblock]
 ## signal s
 ##
-## var t = Task.from_signal(s)
+## var t := Task.from_signal(s)
 ## s.emit()
 ## var r = await t.wait()
 ## assert(t.is_completed())
@@ -236,7 +334,7 @@ static func from_signal_name(object: Object, signal_name := &"completed") -> Tas
 ## [codeblock]
 ## signal s(a, b)
 ##
-## var t = Task.from_signal(t)
+## var t := Task.from_signal(s)
 ## s.emit(45, 78)
 ## var r = await t.wait()
 ## assert(t.is_completed())
@@ -246,29 +344,38 @@ static func from_signal_name(object: Object, signal_name := &"completed") -> Tas
 static func from_signal(signal_: Signal) -> Task:
 	return preload("uid://dcuyxx4r6qafe").create(signal_)
 
-## Creates a [Task] from the specified signal defined on an object with the arguments filter.
-## It is another interface of [method from_filtered_signal_name], not a vararg [param filter_args].[br]
+## Non-vararg variant of [method from_filtered_signal_name].[br]
 ## [br]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## Use this form when the filter is already stored in an [Array].
+## [note]This [Task] holds a strong reference to [param object] until it is
+## completed or canceled.[/note]
 static func from_filtered_signal_name_v(object: Object, signal_name: StringName, filter_args: Array) -> Task:
 	return preload("uid://bvyq3bu45benl").create(object, signal_name, filter_args)
 
-## Creates a [Task] from the specified signal defined on an object with the arguments filter.
+## Creates a [Task] that completes when the named signal emits matching arguments.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param object]: The signal owner. It must be valid and must define the signal.
+## - [param signal_name]: The signal to observe.
+## - [param filter_args]: Expected argument values. Use [constant SKIP] to ignore
+##   an argument. The number of filter values must match the signal argument count.
+## [br]
+## [b]Returns:[/b] A task whose result is an [Array] containing the signal arguments.
 ## [codeblock]
 ## signal s(a, b)
 ##
-## var t = Task.from_filtered_signal_name(self, &"s", 78, true)
+## var t := Task.from_filtered_signal_name(self, &"s", 78, true)
 ## s.emit(45, true)
 ## s.emit(78, true)
 ## var r = await t.wait()
 ## assert(t.is_completed())
 ## assert(r == [78, true])
 ## [/codeblock]
-## You can also specify wildcard objects ([member Task.SKIP]) in the filter:
+## You can also specify wildcard values ([constant Task.SKIP]) in the filter:
 ## [codeblock]
 ## signal s(a, b)
 ##
-## var t = Task.from_filtered_signal_name(self, &"s", Task.SKIP, true)
+## var t := Task.from_filtered_signal_name(self, &"s", Task.SKIP, true)
 ## s.emit(78, false)
 ## s.emit(78, true)
 ## var r = await t.wait()
@@ -277,31 +384,40 @@ static func from_filtered_signal_name_v(object: Object, signal_name: StringName,
 ## [/codeblock]
 ## The result of this [Task] will be an [Array] containing the signal arguments.[br]
 ## [br]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## [note]This [Task] holds a strong reference to [param object] until it is
+## completed or canceled.[/note]
 static func from_filtered_signal_name(object: Object, signal_name: StringName, ...filter_args: Array) -> Task:
 	return from_filtered_signal_name_v(object, signal_name, filter_args)
 
-## Creates a [Task] from the specified signal with the arguments filter.
-## It is another interface of [method from_filtered_signal], not a vararg [param filter_args].
+## Non-vararg variant of [method from_filtered_signal].[br]
+## [br]
+## Use this form when the filter is already stored in an [Array].
 static func from_filtered_signal_v(signal_: Signal, filter_args: Array) -> Task:
 	return preload("uid://coguo2lmcq4vl").create(signal_, filter_args)
 
-## Creates a [Task] from the specified signal with the arguments filter.
+## Creates a [Task] that completes when [param signal_] emits matching arguments.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param signal_]: The signal to observe.
+## - [param filter_args]: Expected argument values. Use [constant SKIP] to ignore
+##   an argument.
+## [br]
+## [b]Returns:[/b] A task whose result is an [Array] containing the signal arguments.
 ## [codeblock]
 ## signal s(a, b)
 ##
-## var t = Task.from_filtered_signal(s, 78, true)
+## var t := Task.from_filtered_signal(s, 78, true)
 ## s.emit(45, true)
 ## s.emit(78, true)
 ## var r = await t.wait()
 ## assert(t.is_completed())
 ## assert(r == [78, true])
 ## [/codeblock]
-## You can also specify wildcard objects ([member Task.SKIP]) in the filter:
+## You can also specify wildcard values ([constant Task.SKIP]) in the filter:
 ## [codeblock]
 ## signal s(a, b)
 ##
-## var t = Task.from_filtered_signal(s, Task.SKIP, true)
+## var t := Task.from_filtered_signal(s, Task.SKIP, true)
 ## s.emit(78, false)
 ## s.emit(78, true)
 ## var r = await t.wait()
@@ -313,8 +429,11 @@ static func from_filtered_signal_v(signal_: Signal, filter_args: Array) -> Task:
 static func from_filtered_signal(signal_: Signal, ...filter_args: Array) -> Task:
 	return from_filtered_signal_v(signal_, filter_args)
 
-## Creates a [Task] from the specified INIT.
-## It is another interface of [method from], not a vararg [param init].
+## Non-vararg variant of [method from].[br]
+## [br]
+## [param init] is the value that [method from] would have received. Pass an
+## [Array] to describe a composite INIT such as
+## [code][object, &"method", [arg1, arg2]][/code].
 static func from_v(init: Variant) -> Task:
 	return preload("uid://dy6eonb15bmuf").create(init)
 
@@ -371,10 +490,22 @@ static func from_v(init: Variant) -> Task:
 ## # Dispatches completed.
 ## t = Task.from(Variant)
 ## [/codeblock]
+## [b]Returns:[/b] A normalized [Task]. Plain values, including an empty INIT
+## array, become an already-completed task with that value as its result.
+## [note]A canceled [Task] passed to this method becomes a canceled task
+## immediately. A plain [Awaitable] is wrapped and observed.[/note]
 static func from(...init: Array) -> Task:
 	return from_v(init)
 
-## Creates a continuation [Task] from the specified method defined on a object that executes asynchronously when this [Task] completes.
+## Creates a continuation [Task] that invokes [param method_name] on [param object]
+## after this [Task] completes.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param object]: The receiver. It must be valid and must define the method.
+## - [param method_name]: The method to call.
+## [br]
+## [b]Returns:[/b] A task that completes with the continuation's result. If this
+## task is canceled, the continuation is not called and the returned task is canceled.
 ## [codeblock]
 ## func f():
 ##     return 123
@@ -411,11 +542,18 @@ static func from(...init: Array) -> Task:
 ## assert(t.is_canceled())
 ## assert(r == null)
 ## [/codeblock]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## [note]This [Task] holds a strong reference to [param object] until it
+## is completed or canceled.[/note]
 func then_method_name(object: Object, method_name: StringName) -> Task:
 	return preload("uid://cn048monfibu6").create(self, object, method_name)
 
-## Creates a continuation [Task] from the specified method that executes asynchronously when this [Task] completes.
+## Creates a continuation [Task] that invokes [param method] after this [Task] completes.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param method]: The [Callable] to invoke. It may be a coroutine.
+## [br]
+## [b]Returns:[/b] A task that completes with the continuation's result. If this
+## task is canceled, the continuation is not called and the returned task is canceled.
 ## [codeblock]
 ## func f():
 ##     return 123
@@ -455,16 +593,24 @@ func then_method_name(object: Object, method_name: StringName) -> Task:
 func then_method(method: Callable) -> Task:
 	return preload("uid://ca3x3abwsp84v").create(self, method)
 
-## Creates a continuation [Task] from the specified method defined on a object
-## with the arguments binding that executes asynchronously when this [Task] completes.
-## It is another interface of [method then_bound_method_name], not a vararg [param init_array].[br]
+## Non-vararg variant of [method then_bound_method_name].[br]
 ## [br]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## Use this form when the bound arguments are already stored in an [Array].
+## [note]This [Task] holds a strong reference to [param object] until it
+## is completed or canceled.[/note]
 func then_bound_method_name_v(object: Object, method_name: StringName, bind_args: Array) -> Task:
 	return preload("uid://b3n8qgb5m1eoa").create(self, object, method_name, bind_args)
 
-## Creates a continuation [Task] from the specified method defined on a object
-## with the arguments binding that executes asynchronously when this [Task] completes.
+## Creates a continuation [Task] that invokes the named method on [param object]
+## with bound arguments after this [Task] completes.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param object]: The receiver. It must be valid and must define the method.
+## - [param method_name]: The method to call.
+## - [param bind_args]: Arguments prepended to the call. Defaults to none.
+## [br]
+## [b]Returns:[/b] A task that completes with the continuation's result. If this
+## task is canceled, the continuation is not called and the returned task is canceled.
 ## [codeblock]
 ## func f(a, b):
 ##     return a + b + 3
@@ -501,18 +647,26 @@ func then_bound_method_name_v(object: Object, method_name: StringName, bind_args
 ## assert(t.is_canceled())
 ## assert(r == null)
 ## [/codeblock]
-## [b]Note:[/b] This [Task] holds a strong reference to the [param object] until it is completed or canceled.
+## [note]This [Task] holds a strong reference to [param object] until it
+## is completed or canceled.[/note]
 func then_bound_method_name(object: Object, method_name: StringName, ...bind_args: Array) -> Task:
 	return then_bound_method_name_v(object, method_name, bind_args)
 
-## Creates a continuation [Task] from the specified method with the arguments binding that
-## executes asynchronously when this [Task] completes.
-## It is another interface of [method then_bound_method], not a vararg [param init_array].
+## Non-vararg variant of [method then_bound_method].[br]
+## [br]
+## Use this form when the bound arguments are already stored in an [Array].
 func then_bound_method_v(method: Callable, bind_args: Array) -> Task:
 	return preload("uid://q2b0bc8iovj").create(self, method, bind_args)
 
-## Creates a continuation [Task] from the specified method with the arguments binding that
-## executes asynchronously when this [Task] completes.
+## Creates a continuation [Task] that invokes [param method] with bound arguments
+## after this [Task] completes.[br]
+## [br]
+## [b]Parameters:[/b]
+## - [param method]: The [Callable] to invoke.
+## - [param bind_args]: Arguments prepended to the call. Defaults to none.
+## [br]
+## [b]Returns:[/b] A task that completes with the continuation's result. If this
+## task is canceled, the continuation is not called and the returned task is canceled.
 ## [codeblock]
 ## func f(a, b):
 ##     return a + b + 3
@@ -552,9 +706,11 @@ func then_bound_method_v(method: Callable, bind_args: Array) -> Task:
 func then_bound_method(method: Callable, ...bind_args: Array) -> Task:
 	return then_bound_method_v(method, bind_args)
 
-## Creates a continuation [Task] from the specified INIT
-## that executes asynchronously when this [Task] completes.
-## It is another interface of [method then], not a vararg [param init].
+## Non-vararg variant of [method then].[br]
+## [br]
+## [param init] is the value that [method then] would have received. Pass an
+## [Array] to describe a composite INIT such as
+## [code][object, &"method", [arg1, arg2]][/code].
 func then_v(init: Variant) -> Task:
 	return preload("uid://cd3h5kvw2d3j1").create(self, init)
 
@@ -594,19 +750,25 @@ func then_v(init: Variant) -> Task:
 ## # Wraps the specified value for continuation.
 ## t = Task.completed().then(Variant)
 ## [/codeblock]
+## [b]Returns:[/b] A task that settles after this task and the continuation have
+## settled. If this task is canceled, the continuation is not called and the
+## returned task is canceled.
 func then(...init: Array) -> Task:
 	return then_v(init)
 
-## Creates a [Task] that completes when all INITs complete and cancels when any INIT cancels.
-## It is another interface of [method all], not a vararg [param init_array].
+## Non-vararg variant of [method all].[br]
+## [br]
+## [param init_array] is the array of INIT values to wait for.
 static func all_v(init_array: Array) -> Task:
 	return preload("uid://cnxd2vb5dp1kc").create(init_array)
 
 ## Creates a [Task] that completes when all INITs complete and cancels when any INIT cancels.[br]
 ## [br]
-## If [param init_array] is empty, this [Task] will have an empty [Array] set as its result and complete.
-## When all INITs complete, this [Task] will have an [Array] containing each INIT's result set as its result and complete.
-## When any INIT cancels, this [Task] will be canceled.
+## [b]Parameters:[/b] [param init_array]: INIT values. Each value is normalized by
+## [method from].
+## [b]Returns:[/b] A task that completes with an [Array] containing each INIT's
+## result in input order. If [param init_array] is empty, it completes with an
+## empty [Array]. If any INIT cancels, it is canceled.
 ## [codeblock]
 ## var t = Task.all(
 ##     Task.completed(1),
@@ -616,19 +778,23 @@ static func all_v(init_array: Array) -> Task:
 ## assert(t.is_completed())
 ## assert(r == [1, 2, 3])
 ## [/codeblock]
-## [b]Note:[/b] INIT (each component of [param init_array]) will be normalized according to the [method from] rule.
+## [note]INIT (each component of [param init_array]) will be normalized according to the [method from] rule.[/note]
 static func all(...init_array: Array) -> Task:
 	return all_v(init_array)
 
-## Creates a [Task] that completes when all INITs are settled (either completed or canceled).
-## It is another interface of [method all_settled], not a vararg [param init_array].
+## Non-vararg variant of [method all_settled].[br]
+## [br]
+## [param init_array] is the array of INIT values to wait for.
 static func all_settled_v(init_array: Array) -> Task:
 	return preload("uid://brrblia7tdcdh").create(init_array)
 
-## Creates a [Task] that completes when all INITs are settled (either completed or canceled).[br]
+## Creates a [Task] that completes when all INITs are settled (completed or canceled).[br]
 ## [br]
-## If [param init_array] is empty, this [Task] will have an empty [Array] set as its result and complete.
-## When all INITs complete or are canceled, this [Task] will have an [Array] containing each INIT set as its result and complete.
+## [b]Parameters:[/b] [param init_array]: INIT values. Each value is normalized by
+## [method from].
+## [b]Returns:[/b] A task that completes with an [Array] containing the settled
+## [Task] for each INIT, in input order. This task never cancels because of an
+## INIT. If [param init_array] is empty, it completes with an empty [Array].
 ## [codeblock]
 ## var t = Task.all_settled(
 ##     Task.completed(1),
@@ -640,20 +806,22 @@ static func all_settled_v(init_array: Array) -> Task:
 ## assert(r[1] is Task and r[1].is_completed() and await r[1].wait() == 2)
 ## assert(r[2] is Task and r[2].is_canceled())
 ## [/codeblock]
-## [b]Note:[/b] INIT (each component of [param init_array]) will be normalized according to the [method from] rule.
+## [note]INIT (each component of [param init_array]) will be normalized according to the [method from] rule.[/note]
 static func all_settled(...init_array: Array) -> Task:
 	return all_settled_v(init_array)
 
-## Creates a [Task] that completes when any INIT completes, and cancels when all INITs cancel.
-## It is another interface of [method any], not a vararg [param init_array].
+## Non-vararg variant of [method any].[br]
+## [br]
+## [param init_array] is the array of INIT values to wait for.
 static func any_v(init_array: Array) -> Task:
 	return preload("uid://lpwvjqgnxuht").create(init_array)
 
-## Creates a [Task] that completes when any INIT completes, and cancels when all INITs cancel.[br]
+## Creates a [Task] that completes when any INIT completes and cancels when all INITs cancel.[br]
 ## [br]
-## If [param init_array] is empty, this [Task] will be canceled.
-## When any INIT completes, this [Task] will have the INIT's result set as its result and complete.
-## When all INITs cancel, this [Task] will be canceled.
+## [b]Parameters:[/b] [param init_array]: INIT values. Each value is normalized by
+## [method from].
+## [b]Returns:[/b] A task that completes with the first completed INIT's result.
+## It cancels if [param init_array] is empty or if all INITs cancel.
 ## [codeblock]
 ## var t = Task.any(
 ##     Task.delay(0.5),
@@ -663,21 +831,23 @@ static func any_v(init_array: Array) -> Task:
 ## assert(t.is_completed())
 ## assert(r == 0.5)
 ## [/codeblock]
-## [b]Note:[/b] INIT (each component of [param init_array]) will be normalized according to the [method from] rule.
+## [note]INIT (each component of [param init_array]) will be normalized according to the [method from] rule.[/note]
 static func any(...init_array: Array) -> Task:
 	return any_v(init_array)
 
-## Creates a [Task] that completes when any INIT is settled (either completed or canceled).
-## That is, it completes when any INIT is settled, and cancels when any INIT is canceled.
-## It is another interface of [method race], not a vararg [param init_array].
+## Non-vararg variant of [method race].[br]
+## [br]
+## [param init_array] is the array of INIT values to wait for.
 static func race_v(init_array: Array) -> Task:
 	return preload("uid://cmi00b5f5yllh").create(init_array)
 
-## Creates a [Task] that completes when any INIT is settled (either completed or canceled).
-## That is, it completes when any INIT is settled, and cancels when any INIT is canceled.[br]
+## Creates a [Task] that completes when any INIT is settled (completed or canceled).[br]
 ## [br]
-## If [param init_array] is empty, this [Task] will remain pending.
-## When any INIT completes or is canceled, this [Task] will have the INIT set as its result and complete.
+## [b]Parameters:[/b] [param init_array]: INIT values. Each value is normalized by
+## [method from].
+## [b]Returns:[/b] A task that completes with the first settled INIT as a [Task]
+## value, even when that INIT was canceled. If [param init_array] is empty, the
+## returned task stays pending forever.
 ## [codeblock]
 ## var t = Task.race(
 ##     Task.delay(0.5),
@@ -687,21 +857,24 @@ static func race_v(init_array: Array) -> Task:
 ## assert(t.is_completed())
 ## assert(r is Task and r.is_completed() and await r.wait() == 0.5)
 ## [/codeblock]
-## [b]Note:[/b] INIT (each component of [param init_array]) will be normalized according to the [method from] rule.
+## [note]INIT (each component of [param init_array]) will be normalized according to the [method from] rule.[/note]
 static func race(...init_array: Array) -> Task:
 	return race_v(init_array)
 
-## Creates a [Task] that completes when all INITs are settled (either completed or canceled).
-## This is a variant of the [method all_settled_v] method, where the result is the number of completed INITs.
-## It is another interface of [method count], not a vararg [param init_array].
+## Non-vararg variant of [method count].[br]
+## [br]
+## [param init_array] is the array of INIT values to wait for.
 static func count_v(init_array: Array) -> Task:
 	return preload("uid://b75nn4js3751i").create(init_array)
 
-## Creates a [Task] that completes when all INITs are settled (either completed or canceled).
-## This is a variant of the [method all_settled] method, where the result is the number of completed INITs.[br]
+## Creates a [Task] that completes when all INITs are settled (completed or canceled).[br]
 ## [br]
-## If [param init_array] is empty, this [Task] will have [code]0[/code] set as its result and complete.
-## When all INITs complete or are canceled, this [Task] will have the number of completed INITs set as its result and complete.
+## This is a variant of [method all_settled] whose result is the number of
+## completed INITs.
+## [b]Parameters:[/b] [param init_array]: INIT values. Each value is normalized by
+## [method from].
+## [b]Returns:[/b] A task that completes with the number of completed INITs. An
+## empty [param init_array] completes with [code]0[/code].
 ## [codeblock]
 ## var t = Task.count(
 ##     Task.completed(1),
@@ -711,24 +884,24 @@ static func count_v(init_array: Array) -> Task:
 ## assert(t.is_completed())
 ## assert(r == 2)
 ## [/codeblock]
-## [b]Note:[/b] INIT (each component of [param init_array]) will be normalized according to the [method from] rule.
+## [note]INIT (each component of [param init_array]) will be normalized according to the [method from] rule.[/note]
 static func count(...init_array: Array) -> Task:
 	return count_v(init_array)
 
-## Creates a [Task] that completes when any INIT is settled (either completed or canceled).
-## That is, it completes when any INIT is settled, and is canceled if any INIT is canceled.
-## This is a variant of the [method race_v] method, where the result is the index of the first completed INIT.
-## It is another interface of [method index], not a vararg [param init_array].
+## Non-vararg variant of [method index].[br]
+## [br]
+## [param init_array] is the array of INIT values to wait for.
 static func index_v(init_array: Array) -> Task:
 	return preload("uid://n2jvnobx3ut2").create(init_array)
 
-## Creates a [Task] that completes when any INIT is settled (either completed or canceled).
-## That is, it completes when any INIT is settled, and is canceled if any INIT is canceled.
-## This is a variant of the [method race] method, where the result is the index of the first completed INIT.[br]
+## Creates a [Task] that completes with the index of the first completed INIT.[br]
 ## [br]
-## If [param init_array] is empty, this [Task] will be canceled.
-## When any INIT completes, this [Task] will have the INIT's index set as its result and complete.
-## When all INITs cancel, this [Task] will be canceled.
+## This is a variant of [method race] whose result is an index instead of a
+## [Task].
+## [b]Parameters:[/b] [param init_array]: INIT values. Each value is normalized by
+## [method from].
+## [b]Returns:[/b] A task that completes with the zero-based index of the first
+## completed INIT. It cancels if [param init_array] is empty or if all INITs cancel.
 ## [codeblock]
 ## var t = Task.index(
 ##     Task.delay(1.5),
@@ -738,47 +911,66 @@ static func index_v(init_array: Array) -> Task:
 ## assert(t.is_completed())
 ## assert(r == 1)
 ## [/codeblock]
-## [b]Note:[/b] INIT (each component of [param init_array]) will be normalized according to the [method from] rule.
+## [note]INIT (each component of [param init_array]) will be normalized according to the [method from] rule.[/note]
 static func index(...init_array: Array) -> Task:
 	return index_v(init_array)
 
-## Creates a [Task] that will complete after a time delay.[br]
+## Creates a [Task] that completes after [param timeout] seconds.[br]
 ## [br]
-## [param timeout] will be the result of this [Task].
+## [b]Parameters:[/b]
+## - [param timeout]: Delay in seconds. It becomes the task's result.
+## - [param ignore_pause]: If [code]true[/code], the timer keeps running while the tree is paused.
+## - [param ignore_time_scale]: If [code]true[/code], [member Engine.time_scale] is ignored.
+## [br]
+## [b]Returns:[/b] A task that completes with [param timeout], or cancels when
+## [param timeout] is negative. A zero timeout completes immediately with
+## [code]0.0[/code].
 static func delay(timeout: float, ignore_pause := false, ignore_time_scale := false) -> Task:
 	return preload("uid://bppd7tb4n1byo").create(timeout, ignore_pause, ignore_time_scale)
 
-## Creates a [Task] that waits until the idle time is reached.
+## Creates a [Task] that completes at the end of the current processing turn.[br]
+## [br]
+## [b]Returns:[/b] A task that completes with [code]null[/code] after the current
+## deferred call queue has run.
 static func defer() -> Task:
 	return preload("uid://blnmsxbc1sf0s").create()
 
-## Creates a [Task] that waits until the next idle frame start.[br]
+## Creates a [Task] that completes at the start of the next idle frame.[br]
 ## [br]
-## [method Node.get_process_delta_time] will be the result of this [Task].
+## [b]Returns:[/b] A task that completes with the process delta
+## ([method Node.get_process_delta_time]) of that frame.
 static func defer_idle_frame() -> Task:
 	return preload("uid://b2ucefd0wgybp").create()
 
-## Creates a [Task] that waits until the next idle frame end.[br]
+## Creates a [Task] that completes at the end of the next idle frame.[br]
 ## [br]
-## [method Node.get_process_delta_time] will be the result of this [Task].
+## [b]Returns:[/b] A task that completes with the process delta
+## ([method Node.get_process_delta_time]) of that frame.
 static func defer_idle() -> Task:
 	return preload("uid://yk0efk6nma17").create()
 
-## Creates a [Task] that waits until the next physics frame start.[br]
+## Creates a [Task] that completes at the start of the next physics frame.[br]
 ## [br]
-## [method Node.get_physics_process_delta_time] will be the result of this [Task].
+## [b]Returns:[/b] A task that completes with the physics delta
+## ([method Node.get_physics_process_delta_time]) of that frame.
 static func defer_physics_frame() -> Task:
 	return preload("uid://g360wy8jd2rd").create()
 
-## Creates a [Task] that waits until the next physics frame end.[br]
+## Creates a [Task] that completes at the end of the next physics frame.[br]
 ## [br]
-## [method Node.get_physics_process_delta_time] will be the result of this [Task].
+## [b]Returns:[/b] A task that completes with the physics delta
+## ([method Node.get_physics_process_delta_time]) of that frame.
 static func defer_physics() -> Task:
 	return preload("uid://bf0sk3v7efpkv").create()
 
-## Creates a [Task] to unwrap the results.
+## Creates a [Task] that unwraps nested [Awaitable] results.[br]
+## [br]
+## [b]Parameters:[/b] [param depth]: Number of nested [Awaitable] layers to
+## unwrap. [code]0[/code] wraps the current task without unwrapping; a negative
+## value returns a canceled task.
+## [b]Returns:[/b] A task that completes with the fully or partially unwrapped result.
 ## [codeblock]
-## var t = Task \
+## var t := Task \
 ##     .completed(Task.completed(123)) \
 ##     .unwrap()
 ## var r = await t.wait()
@@ -788,27 +980,41 @@ static func defer_physics() -> Task:
 func unwrap(depth := 1) -> Task:
 	return preload("uid://dwir0mp1m53qc").create(self, depth)
 
-## Creates a [Task] to load the resource.[br]
+## Creates a [Task] that loads a resource on a worker thread.[br]
 ## [br]
-## This [Task] will complete upon successful loading.
-## It will be canceled if any error occurs.
+## [b]Parameters:[/b]
+## - [param resource_path]: Path passed to [method ResourceLoader.load_threaded_request].
+## - [param resource_type]: Expected resource type, for example [code]&"PackedScene"[/code].
+## - [param cache_mode]: Cache behavior. Defaults to [constant ResourceLoader.CACHE_MODE_IGNORE].
+## [br]
+## [b]Returns:[/b] A task that completes with the loaded resource, or cancels if
+## the path/type is invalid or loading fails.
 ## [codeblock]
-## var t = Task.load("res://MyScene.tscn", &"PackedScene")
-## var r = await Task.wait()
+## var t := Task.load("res://MyScene.tscn", &"PackedScene")
+## var r: Variant = await t.wait()
 ## if t.is_completed():
-##     var s = r.instantiate()
+##     var s: Node = (r as PackedScene).instantiate()
 ##     add_child(s)
 ## [/codeblock]
 static func load(resource_path: String, resource_type: StringName, cache_mode := ResourceLoader.CACHE_MODE_IGNORE) -> Task:
 	return preload("uid://bphmwv25grocp").create(resource_path, resource_type, cache_mode)
 
-## Creates a [Task] to underlying HTTP GET request.[br]
+## Creates a [Task] for an HTTP GET request.[br]
 ## [br]
-## This [Task] will complete upon successful requesting.
-## It will be canceled if any error occurs.
+## [b]Parameters:[/b]
+## - [param url]: Request URL.
+## - [param headers]: Extra request headers.
+## - [param timeout]: Request timeout in seconds. [code]0[/code] means no timeout;
+##   a negative value returns a canceled task.
+## [br]
+## [b]Returns:[/b] A task that completes with a result [Dictionary] containing
+## [code]&"status_code"[/code], [code]&"headers"[/code] and [code]&"body"[/code].
+## It cancels on timeout or request failure (for example a connection error).
+## HTTP error status codes such as [code]404[/code] still complete with the
+## response body.
 ## [codeblock]
-## var t = Task.http_get("https://http.codes/200", [], 1.0)
-## var r = await t.wait()
+## var t := Task.http_get("https://http.codes/200", [], 1.0)
+## var r: Variant = await t.wait()
 ## if t.is_completed():
 ##     print(r.body.get_string_from_utf8())
 ## [/codeblock]
@@ -822,8 +1028,9 @@ static func http_get(url: String, headers: PackedStringArray = [], timeout := 0.
 		timeout,
 		&"Task.http_get")
 
-## Creates a [Task] to underlying HTTP HEAD request.
-## For details, please read [method http_get].
+## Creates a [Task] for an HTTP HEAD request.[br]
+## [br]
+## Same parameters and result format as [method http_get].
 static func http_head(url: String, headers: PackedStringArray = [], timeout := 0.0) -> Task:
 	const HTTP_CLASS := preload("uid://brinc67lpo30a")
 	return HTTP_CLASS.create(
@@ -834,8 +1041,10 @@ static func http_head(url: String, headers: PackedStringArray = [], timeout := 0
 		timeout,
 		&"Task.http_head")
 
-## Creates a [Task] to underlying HTTP POST request.
-## For details, please read [method http_get].
+## Creates a [Task] for an HTTP POST request.[br]
+## [br]
+## Same parameters and result format as [method http_get].
+## [param body] is sent as the request body.
 static func http_post(url: String, headers: PackedStringArray = [], body := "", timeout := 0.0) -> Task:
 	const HTTP_CLASS := preload("uid://brinc67lpo30a")
 	return HTTP_CLASS.create(
@@ -846,8 +1055,10 @@ static func http_post(url: String, headers: PackedStringArray = [], body := "", 
 		timeout,
 		&"Task.http_post")
 
-## Creates a [Task] to underlying HTTP PUT request.
-## For details, please read [method http_get].
+## Creates a [Task] for an HTTP PUT request.[br]
+## [br]
+## Same parameters and result format as [method http_get].
+## [param body] is sent as the request body.
 static func http_put(url: String, headers: PackedStringArray = [], body := "", timeout := 0.0) -> Task:
 	const HTTP_CLASS := preload("uid://brinc67lpo30a")
 	return HTTP_CLASS.create(
@@ -858,8 +1069,10 @@ static func http_put(url: String, headers: PackedStringArray = [], body := "", t
 		timeout,
 		&"Task.http_put")
 
-## Creates a [Task] to underlying HTTP DELETE request.
-## For details, please read [method http_get].
+## Creates a [Task] for an HTTP DELETE request.[br]
+## [br]
+## Same parameters and result format as [method http_get].
+## [param body] is sent as the request body.
 static func http_delete(url: String, headers: PackedStringArray = [], body := "", timeout := 0.0) -> Task:
 	const HTTP_CLASS := preload("uid://brinc67lpo30a")
 	return HTTP_CLASS.create(
@@ -870,8 +1083,10 @@ static func http_delete(url: String, headers: PackedStringArray = [], body := ""
 		timeout,
 		&"Task.http_delete")
 
-## Creates a [Task] to underlying HTTP OPTIONS request.
-## For details, please read [method http_get].
+## Creates a [Task] for an HTTP OPTIONS request.[br]
+## [br]
+## Same parameters and result format as [method http_get].
+## [param body] is sent as the request body.
 static func http_options(url: String, headers: PackedStringArray = [], body := "", timeout := 0.0) -> Task:
 	const HTTP_CLASS := preload("uid://brinc67lpo30a")
 	return HTTP_CLASS.create(
@@ -882,8 +1097,10 @@ static func http_options(url: String, headers: PackedStringArray = [], body := "
 		timeout,
 		&"Task.http_options")
 
-## Creates a [Task] to underlying HTTP PATCH request.
-## For details, please read [method http_get].
+## Creates a [Task] for an HTTP PATCH request.[br]
+## [br]
+## Same parameters and result format as [method http_get].
+## [param body] is sent as the request body.
 static func http_patch(url: String, headers: PackedStringArray = [], body := "", timeout := 0.0) -> Task:
 	const HTTP_CLASS := preload("uid://brinc67lpo30a")
 	return HTTP_CLASS.create(
@@ -894,8 +1111,11 @@ static func http_patch(url: String, headers: PackedStringArray = [], body := "",
 		timeout,
 		&"Task.http_patch")
 
-## Waits that completes when all INITs complete and cancels when any INIT cancels.
-## For details, please read [method all].
+## Creates and awaits [method all_v] in one call.[br]
+## [br]
+## [param init_array]: INIT values to wait for. [param cancel]: optional
+## cancellation source. [b]Returns:[/b] an [Array] of results, or [code]null[/code]
+## if canceled.
 ## [codeblock]
 ## var r = await Task.wait_all_v([
 ##     Task.completed(1),
@@ -907,8 +1127,11 @@ static func http_patch(url: String, headers: PackedStringArray = [], body := "",
 static func wait_all_v(init_array: Array, cancel: Cancel = null) -> Variant:
 	return await all_v(init_array).wait(cancel)
 
-## Waits that completes when all INITs are settled (either completed or canceled).
-## For details, please read [method all_settled].
+## Creates and awaits [method all_settled_v] in one call.[br]
+## [br]
+## [param init_array]: INIT values to wait for. [param cancel]: optional
+## cancellation source. [b]Returns:[/b] an [Array] of settled [Task]s, or
+## [code]null[/code] if canceled.
 ## [codeblock]
 ## var r = await Task.wait_all_settled_v([
 ##     Task.completed(1),
@@ -922,8 +1145,11 @@ static func wait_all_v(init_array: Array, cancel: Cancel = null) -> Variant:
 static func wait_all_settled_v(init_array: Array, cancel: Cancel = null) -> Variant:
 	return await all_settled_v(init_array).wait(cancel)
 
-## Waits that completes when any INIT completes, and cancels when all INITs cancel.
-## For details, please read [method any].
+## Creates and awaits [method any_v] in one call.[br]
+## [br]
+## [param init_array]: INIT values to wait for. [param cancel]: optional
+## cancellation source. [b]Returns:[/b] the first completed result, or
+## [code]null[/code] if canceled.
 ## [codeblock]
 ## var r = await Task.wait_any_v([
 ##     Task.delay(0.5),
@@ -935,9 +1161,11 @@ static func wait_all_settled_v(init_array: Array, cancel: Cancel = null) -> Vari
 static func wait_any_v(init_array: Array, cancel: Cancel = null) -> Variant:
 	return await any_v(init_array).wait(cancel)
 
-## Waits that completes when any INIT is settled (either completed or canceled).
-## That is, it completes when any INIT is settled, and cancels when any INIT is canceled.
-## For details, please read [method race].
+## Creates and awaits [method race_v] in one call.[br]
+## [br]
+## [param init_array]: INIT values to wait for. [param cancel]: optional
+## cancellation source. [b]Returns:[/b] the first settled [Task], or [code]null[/code]
+## if canceled.
 ## [codeblock]
 ## var r = await Task.wait_race_v([
 ##     Task.delay(0.5),
@@ -949,8 +1177,11 @@ static func wait_any_v(init_array: Array, cancel: Cancel = null) -> Variant:
 static func wait_race_v(init_array: Array, cancel: Cancel = null) -> Variant:
 	return await race_v(init_array).wait(cancel)
 
-## Waits that completes when all INITs are settled (either completed or canceled).
-## This is a variant of the [method wait_all_settled_v] method, where the result is the number of completed INITs.
+## Creates and awaits [method count_v] in one call.[br]
+## [br]
+## [param init_array]: INIT values to wait for. [param cancel]: optional
+## cancellation source. [b]Returns:[/b] the number of completed INITs, or
+## [code]null[/code] if canceled.
 ## [codeblock]
 ## var r = await Task.wait_count_v([
 ##     Task.completed(1),
@@ -962,9 +1193,11 @@ static func wait_race_v(init_array: Array, cancel: Cancel = null) -> Variant:
 static func wait_count_v(init_array: Array, cancel: Cancel = null) -> Variant:
 	return await count_v(init_array).wait(cancel)
 
-## Waits that completes when any INIT is settled (either completed or canceled).
-## That is, it completes when any INIT is settled, and is canceled if any INIT is canceled.
-## This is a variant of the [method wait_race_v] method, where the result is the index of the first completed INIT.
+## Creates and awaits [method index_v] in one call.[br]
+## [br]
+## [param init_array]: INIT values to wait for. [param cancel]: optional
+## cancellation source. [b]Returns:[/b] the index of the first completed INIT, or
+## [code]null[/code] if canceled.
 ## [codeblock]
 ## var r = await Task.wait_index_v([
 ##     Task.delay(1.5),
@@ -976,76 +1209,98 @@ static func wait_count_v(init_array: Array, cancel: Cancel = null) -> Variant:
 static func wait_index_v(init_array: Array, cancel: Cancel = null) -> Variant:
 	return await index_v(init_array).wait(cancel)
 
-## Waits that will complete after a time delay.
-## For details, please read [method delay].
+## Creates and awaits [method delay] in one call.[br]
+## [br]
+## [param timeout]: Delay in seconds. [param ignore_pause] and
+## [param ignore_time_scale] are forwarded to [method delay]. [param cancel]:
+## optional cancellation source. [b]Returns:[/b] the delay value, or [code]null[/code]
+## if canceled.
 static func wait_delay(timeout: float, ignore_pause := false, ignore_time_scale := false, cancel: Cancel = null) -> Variant:
 	return await delay(timeout, ignore_pause, ignore_time_scale).wait(cancel)
 
-## Waits until the idle time is reached.
-## For details, please read [method defer].
+## Creates and awaits [method defer] in one call.[br]
+## [br]
+## [param cancel]: optional cancellation source. [b]Returns:[/b] [code]null[/code]
+## when completed. The result is also [code]null[/code] when canceled, so create
+## the task directly with [method defer] when the two cases must be distinguished.
 static func wait_defer(cancel: Cancel = null) -> Variant:
 	return await defer().wait(cancel)
 
-## Waits until the next idle frame start.
-## For details, please read [method defer_process_frame].
+## Creates and awaits [method defer_idle_frame] in one call.[br]
+## [br]
+## [param cancel]: optional cancellation source. [b]Returns:[/b] the process delta,
+## or [code]null[/code] if canceled.
 static func wait_defer_idle_frame(cancel: Cancel = null) -> Variant:
 	return await defer_idle_frame().wait(cancel)
 
-## Waits until the next idle frame end.
-## For details, please read [method defer_process].
+## Creates and awaits [method defer_idle] in one call.[br]
+## [br]
+## [param cancel]: optional cancellation source. [b]Returns:[/b] the process delta,
+## or [code]null[/code] if canceled.
 static func wait_defer_idle(cancel: Cancel = null) -> Variant:
 	return await defer_idle().wait(cancel)
 
-## Waits until the next physics frame start.
-## For details, please read [method defer_physics_frame].
+## Creates and awaits [method defer_physics_frame] in one call.[br]
+## [br]
+## [param cancel]: optional cancellation source. [b]Returns:[/b] the physics delta,
+## or [code]null[/code] if canceled.
 static func wait_defer_physics_frame(cancel: Cancel = null) -> Variant:
 	return await defer_physics_frame().wait(cancel)
 
-## Waits until the next physics frame end.
-## For details, please read [method defer_physics].
+## Creates and awaits [method defer_physics] in one call.[br]
+## [br]
+## [param cancel]: optional cancellation source. [b]Returns:[/b] the physics delta,
+## or [code]null[/code] if canceled.
 static func wait_defer_physics(cancel: Cancel = null) -> Variant:
 	return await defer_physics().wait(cancel)
 
-## Returns [code]true[/code] if this [Task] is completed,
-## otherwise returns [code]false[/code].[br]
+## Returns [code]true[/code] if this [Task] is completed (a result is available).[br]
 ## [br]
-## [b]Note:[/b] The value returned by this method is equivalent to:
-## [method get_state][code] == [/code][constant STATE_COMPLETED]
+## Equivalent to [method get_state][code] == [/code][constant STATE_COMPLETED].
+## This method never changes the state.
 func is_completed() -> bool:
 	return get_state() == STATE_COMPLETED
 
-## Returns [code]true[/code] if this [Task] is canceled,
-## otherwise returns [code]false[/code].[br]
+## Returns [code]true[/code] if this [Task] is canceled (no result).[br]
 ## [br]
-## [b]Note:[/b] The value returned by this method is equivalent to:
-## [method get_state][code] == [/code][constant STATE_CANCELED]
+## Equivalent to [method get_state][code] == [/code][constant STATE_CANCELED].
+## This method never changes the state.
 func is_canceled() -> bool:
 	return get_state() == STATE_CANCELED
 
-## Returns [code]true[/code] if this [Task] is neither completed nor canceled and is awaiting a result,
-## otherwise returns [code]false[/code].[br]
+## Returns [code]true[/code] while this [Task] is pending (neither completed nor canceled).[br]
 ## [br]
-## [b]Note:[/b] The value returned by this method is equivalent to:
-## [method get_state][code] in [[/code][constant STATE_PENDING][code], [/code][constant STATE_PENDING_WAITERS][code]][/code]
+## Equivalent to [method get_state] being either [constant STATE_PENDING] or
+## [constant STATE_PENDING_WITH_WAITERS]. Use this method instead of comparing
+## against both pending constants manually.
 func is_pending() -> bool:
 	var state := get_state()
 	return \
 		state == STATE_PENDING or \
 		state == STATE_PENDING_WITH_WAITERS
 
-## Returns the name of this [Task].
+## Returns the debug name of this [Task], for example [code]&"Task.delay"[/code].[br]
+## [br]
+## The name describes how the task was created and is not unique. Use
+## [method Object.get_instance_id] when a unique identity is required.
 @abstract
 func get_name() -> StringName
 
-## Returns the status of this [Task].[br]
+## Returns the current state of this [Task].[br]
 ## [br]
-## [b]Note:[/b] You can use the [method is_pending], [method is_completed],
-## and [method is_canceled] properties for the same purpose.
+## The result is one of [constant STATE_PENDING],
+## [constant STATE_PENDING_WITH_WAITERS], [constant STATE_COMPLETED] or
+## [constant STATE_CANCELED]. Prefer [method is_pending], [method is_completed]
+## and [method is_canceled] unless the exact pending state matters.
 @abstract
 func get_state() -> int
 
-## Waits until this [Task] is settled (either completed or canceled).
-## Returns the result if completed, or [code]null[/code] if canceled.
+## Waits until this [Task] is settled (completed or canceled).[br]
+## [br]
+## [b]Parameters:[/b] [param cancel]: Optional cancellation source. If it requests
+## cancellation before this task settles, the wait is interrupted and this task
+## is canceled.
+## [b]Returns:[/b] The result if completed, or [code]null[/code] if canceled.
 ## [codeblock]
 ## var t = Task.completed(123)
 ## var r = await t.wait()
@@ -1068,7 +1323,8 @@ func get_state() -> int
 ## [method get_state] will always be either [constant STATE_COMPLETED] or [constant STATE_CANCELED].
 ## (And, if it derives [Task], it must be implemented to be so.)[br]
 ## [br]
-## [b]Note:[/b] This method must be called with the [code]await[/code] keyword.
+## [note]This method must be called with the [code]await[/code] keyword. If
+## the task was already settled, it returns immediately with the stored result.[/note]
 @abstract
 func wait(cancel: Cancel = null) -> Variant
 
