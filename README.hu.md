@@ -1,8 +1,8 @@
+[日本語](README.md) | [English](README.en.md) | [简体中文](README.zh_Hans.md) | [繁體中文](README.zh_Hant.md) | [Deutsch](README.de.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Bahasa Melayu](README.ms.md) | [தமிழ்](README.ta.md) | Magyar | [Nederlands](README.nl.md) | [Čeština](README.cs.md) | [Suomi](README.fi.md)
+
 # Godot Task
 
 [![Release](https://badgen.net/github/release/ydipeepo/godot-task)](https://github.com/ydipeepo/godot-task/releases) [![MIT](https://badgen.net/github/license/ydipeepo/godot-task)](https://github.com/ydipeepo/godot-task/LICENSE)
-
-[日本語](README.md) | [English](README.en.md) | [简体中文](README.zh_Hans.md) | [繁體中文](README.zh_Hant.md) | [Deutsch](README.de.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Bahasa Melayu](README.ms.md) | [தமிழ்](README.ta.md) | [Magyar](README.hu.md) | [Nederlands](README.nl.md) | [Čeština](README.cs.md) | [Suomi](README.fi.md)
 
 A Godot Task egy GDScript kiegészítő pszeudo-aszinkron programozáshoz. A jeleket, korutinokat, időzítőket, erőforrás-betöltéseket és HTTP-kéréseket awaitelhető `Task` értékekké alakítja, a `Cancel` segítségével megvalósított kooperatív megszakítással.
 
