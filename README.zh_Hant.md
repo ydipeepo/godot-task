@@ -1,8 +1,8 @@
+[日本語](README.md) | [English](README.en.md) | [简体中文](README.zh_Hans.md) | 繁體中文 | [Deutsch](README.de.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Bahasa Melayu](README.ms.md) | [தமிழ்](README.ta.md) | [Magyar](README.hu.md) | [Nederlands](README.nl.md) | [Čeština](README.cs.md) | [Suomi](README.fi.md)
+
 # Godot Task
 
 [![Release](https://badgen.net/github/release/ydipeepo/godot-task)](https://github.com/ydipeepo/godot-task/releases) [![MIT](https://badgen.net/github/license/ydipeepo/godot-task)](https://github.com/ydipeepo/godot-task/LICENSE)
-
-[日本語](README.md) | [English](README.en.md) | [简体中文](README.zh_Hans.md) | [繁體中文](README.zh_Hant.md) | [Deutsch](README.de.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Bahasa Melayu](README.ms.md) | [தமிழ்](README.ta.md) | [Magyar](README.hu.md) | [Nederlands](README.nl.md) | [Čeština](README.cs.md) | [Suomi](README.fi.md)
 
 Godot Task 是一個用於偽非同步程式設計的 GDScript 附加元件。它會將訊號、協程、計時器、資源載入與 HTTP 請求轉換為可等待的 `Task` 值，並可透過 `Cancel` 進行協作式取消。
 
